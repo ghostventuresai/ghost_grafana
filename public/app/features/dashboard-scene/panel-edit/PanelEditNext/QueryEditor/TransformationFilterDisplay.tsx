@@ -31,7 +31,7 @@ export function TransformationFilterDisplay() {
   const styles = useStyles2(getStyles);
 
   const prevOutput = usePreviousTransformationOutput({
-    selectedTransformation,
+    selectedTransformation: selectedTransformation,
     transformations,
     queryData: data?.series ?? [],
     queryTargets: data?.request?.targets,

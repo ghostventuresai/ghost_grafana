@@ -24,7 +24,7 @@ export function TransformationEditorRenderer() {
   const rawData = useMemo(() => data?.series ?? [], [data]);
 
   const inputData = useTransformationInputData({
-    selectedTransformation,
+    selectedTransformation: selectedTransformation,
     allTransformations: transformations,
     rawData,
   });

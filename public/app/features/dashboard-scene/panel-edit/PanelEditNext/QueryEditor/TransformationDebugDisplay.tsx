@@ -18,7 +18,7 @@ export function TransformationDebugDisplay() {
   const seriesData = useMemo(() => data?.series ?? [], [data?.series]);
 
   const { input, output } = useTransformationDebugData({
-    selectedTransformation,
+    selectedTransformation: selectedTransformation,
     transformations,
     data: seriesData,
     isActive: transformToggles.showDebug,

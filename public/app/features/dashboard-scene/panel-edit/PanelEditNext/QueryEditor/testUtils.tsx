@@ -141,6 +141,8 @@ export const mockUIStateBase = {
   selectedQueryRefIds: [] satisfies readonly string[],
   selectedTransformationIds: [] satisfies readonly string[],
   multiSelectMode: false,
+  selectQuery: jest.fn(),
+  selectTransformation: jest.fn(),
   toggleQuerySelection: jest.fn(),
   toggleTransformationSelection: jest.fn(),
   clearSelection: jest.fn(),
@@ -187,7 +189,9 @@ export const mockTypeConfig: QueryEditorTypeConfigState = {
 interface CreateQueryEditorProviderOptions {
   queries?: DataQuery[];
   transformations?: Transformation[];
+  /** Convenience: sets both selectedQuery and the inferred cardType. */
   selectedQuery?: DataQuery | null;
+  /** Convenience: sets both selectedTransformation and the inferred cardType. */
   selectedTransformation?: Transformation | null;
   uiStateOverrides?: Partial<QueryEditorUIState>;
   actionsOverrides?: Partial<QueryEditorActions>;
@@ -248,12 +252,14 @@ export function renderWithQueryEditorProvider(children: ReactElement, options: C
   const defaultUiState: QueryEditorUIState = {
     selectedQuery,
     selectedTransformation,
-    selectedQueryRefIds: selectedQuery ? [selectedQuery.refId] : [],
-    selectedTransformationIds: selectedTransformation ? [selectedTransformation.transformId] : [],
+    selectedQueryRefIds: [],
+    selectedTransformationIds: [],
     multiSelectMode: false,
     setSelectedQuery: jest.fn(),
     setSelectedTransformation: jest.fn(),
     setMultiSelectMode: jest.fn(),
+    selectQuery: jest.fn(),
+    selectTransformation: jest.fn(),
     toggleQuerySelection: jest.fn(),
     toggleTransformationSelection: jest.fn(),
     clearSelection: jest.fn(),

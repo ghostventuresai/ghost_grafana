@@ -73,17 +73,22 @@ export function QueryEditorContextWrapper({
   } = useQueryEditorUIToggles();
 
   const clearSideEffectsRef = useRef<() => void>(() => {});
-  const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null);
-  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [anchorAlertId, setAnchorAlertId] = useState<string | null>(null);
+  const [multiSelectMode, setMultiSelectModeState] = useState(false);
 
   const {
+    anchorQueryRefId,
+    anchorTransformationId,
     selectedQueryRefIds,
     selectedTransformationIds,
+    selectQuery: selectQueryRaw,
+    selectTransformation: selectTransformationRaw,
     onCardSelectionChange: onCardSelectionChangeRaw,
     trackQueryRename,
     toggleQuerySelection: toggleQuerySelectionRaw,
     toggleTransformationSelection: toggleTransformationSelectionRaw,
     clearSelection: clearSelectionRaw,
+    seedSelectionWithHighlight,
     removeQueryFromSelection,
     removeTransformationFromSelection,
   } = useSelectionState({
@@ -96,15 +101,31 @@ export function QueryEditorContextWrapper({
   // Wrap each selection mutator to clear alert selection (cross-type exclusivity).
   const onCardSelectionChange = useCallback(
     (queryRefId: string | null, transformationId: string | null) => {
-      setSelectedAlertId(null);
+      setAnchorAlertId(null);
       onCardSelectionChangeRaw(queryRefId, transformationId);
     },
     [onCardSelectionChangeRaw]
   );
 
+  const selectQuery = useCallback(
+    (query: DataQuery | ExpressionQuery) => {
+      setAnchorAlertId(null);
+      selectQueryRaw(query);
+    },
+    [selectQueryRaw]
+  );
+
+  const selectTransformation = useCallback(
+    (transformation: Transformation) => {
+      setAnchorAlertId(null);
+      selectTransformationRaw(transformation);
+    },
+    [selectTransformationRaw]
+  );
+
   const toggleQuerySelection = useCallback(
     (query: DataQuery | ExpressionQuery, modifiers?: SelectionModifiers) => {
-      setSelectedAlertId(null);
+      setAnchorAlertId(null);
       toggleQuerySelectionRaw(query, modifiers);
     },
     [toggleQuerySelectionRaw]
@@ -112,23 +133,41 @@ export function QueryEditorContextWrapper({
 
   const toggleTransformationSelection = useCallback(
     (transformation: Transformation, modifiers?: SelectionModifiers) => {
-      setSelectedAlertId(null);
+      setAnchorAlertId(null);
       toggleTransformationSelectionRaw(transformation, modifiers);
     },
     [toggleTransformationSelectionRaw]
   );
 
   const clearSelection = useCallback(() => {
-    setSelectedAlertId(null);
+    setAnchorAlertId(null);
     clearSelectionRaw();
   }, [clearSelectionRaw]);
 
+  // Entering multi-select mode seeds the selection set with the currently
+  // highlighted card so the bulk-actions bar opens with one item selected
+  // (instead of a degenerate "mode on, nothing actionable" state). Exiting
+  // multi-select empties the selection set.
+  const setMultiSelectMode = useCallback(
+    (enabled: boolean) => {
+      if (enabled) {
+        seedSelectionWithHighlight();
+      } else {
+        clearSelectionRaw();
+      }
+      setMultiSelectModeState(enabled);
+    },
+    [seedSelectionWithHighlight, clearSelectionRaw]
+  );
+
   const selectAlert = useCallback(
     (alertId: string | null) => {
-      setSelectedAlertId(alertId);
-      clearSelectionRaw();
+      setAnchorAlertId(alertId);
+      // Selecting an alert clears both the highlight and the selection set
+      // for queries/transformations so the editor pane shows the alert only.
+      onCardSelectionChangeRaw(null, null);
     },
-    [clearSelectionRaw]
+    [onCardSelectionChangeRaw]
   );
 
   // Wraps onCardSelectionChange with a UI reset for use in finalizePendingExpression /
@@ -194,11 +233,9 @@ export function QueryEditorContextWrapper({
     [datasource, dsSettings, dsError]
   );
 
-  const primaryQueryRefId = selectedQueryRefIds[selectedQueryRefIds.length - 1] ?? null;
-
   const queryError = useMemo(() => {
-    return queryRunnerState?.data?.errors?.find(({ refId }) => refId === primaryQueryRefId);
-  }, [queryRunnerState?.data?.errors, primaryQueryRefId]);
+    return queryRunnerState?.data?.errors?.find(({ refId }) => refId === anchorQueryRefId);
+  }, [queryRunnerState?.data?.errors, anchorQueryRefId]);
 
   const qrState = useMemo(
     () => ({
@@ -221,9 +258,9 @@ export function QueryEditorContextWrapper({
   const queryOptions = useQueryOptions({ panel, queryRunner, dsSettings });
 
   const { selectedQuery, selectedTransformation, selectedAlert } = useSelectedCard(
-    selectedQueryRefIds,
-    selectedTransformationIds,
-    selectedAlertId,
+    anchorQueryRefId,
+    anchorTransformationId,
+    anchorAlertId,
     queryRunnerState?.queries ?? [],
     transformations,
     alertingState.alertRules,
@@ -240,6 +277,8 @@ export function QueryEditorContextWrapper({
       selectedQueryRefIds,
       selectedTransformationIds,
       multiSelectMode,
+      selectQuery,
+      selectTransformation,
       toggleQuerySelection,
       toggleTransformationSelection,
       clearSelection,
@@ -311,9 +350,12 @@ export function QueryEditorContextWrapper({
       selectedQueryRefIds,
       selectedTransformationIds,
       multiSelectMode,
+      selectQuery,
+      selectTransformation,
       toggleQuerySelection,
       toggleTransformationSelection,
       clearSelection,
+      setMultiSelectMode,
       onCardSelectionChange,
       selectAlert,
       clearSideEffects,
