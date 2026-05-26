@@ -214,9 +214,9 @@ func TestGetProviderConfig_TokenExchangeTimeout(t *testing.T) {
 		expectedTimeout int
 	}{
 		{
-			name:            "should default to 0 when not set",
+			name:            "should default to 15 when not set",
 			iniValue:        "",
-			expectedTimeout: 0,
+			expectedTimeout: 15,
 		},
 		{
 			name:            "should parse integer seconds correctly",
