@@ -147,7 +147,7 @@ func NewLocalResourceClient(srv ResourceServer) ResourceClient {
 
 	clientInt := authnlib.NewGrpcClientInterceptor(
 		ProvideInProcExchanger(),
-		authnlib.WithClientInterceptorIDTokenExtractor(idTokenExtractor),
+		authnlib.WithClientInterceptorIDTokenExtractor(IDTokenExtractor),
 	)
 
 	cc := grpchan.InterceptClientConn(channel, clientInt.UnaryClientInterceptor, clientInt.StreamClientInterceptor)
@@ -172,36 +172,49 @@ type RemoteResourceClientConfig struct {
 }
 
 func NewRemoteResourceClient(tracer trace.Tracer, conn grpc.ClientConnInterface, indexConn grpc.ClientConnInterface, cfg RemoteResourceClientConfig) (ResourceClient, error) {
-	exchangeOpts := []authnlib.ExchangeClientOpts{}
-
-	if cfg.AllowInsecure {
-		exchangeOpts = append(exchangeOpts, authnlib.WithHTTPClient(&http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}))
-	}
-
-	tc, err := authnlib.NewTokenExchangeClient(authnlib.TokenExchangeConfig{
-		Token:            cfg.Token,
-		TokenExchangeURL: cfg.TokenExchangeURL,
-	}, exchangeOpts...)
-
+	clientInt, err := NewAuthnGrpcClientInterceptor(tracer, cfg)
 	if err != nil {
 		return nil, err
 	}
-	clientInt := authnlib.NewGrpcClientInterceptor(
-		tc,
-		authnlib.WithClientInterceptorTracer(tracer),
-		authnlib.WithClientInterceptorNamespace(cfg.Namespace),
-		authnlib.WithClientInterceptorAudience(cfg.Audiences),
-		authnlib.WithClientInterceptorIDTokenExtractor(idTokenExtractor),
-	)
 
 	cc := grpchan.InterceptClientConn(conn, clientInt.UnaryClientInterceptor, clientInt.StreamClientInterceptor)
 	cci := grpchan.InterceptClientConn(indexConn, clientInt.UnaryClientInterceptor, clientInt.StreamClientInterceptor)
 	return newResourceClient(cc, cci), nil
 }
 
+// NewAuthnGrpcClientInterceptor builds the authlib gRPC client interceptor used to authenticate outbound calls to
+// unified storage services. Will use the in-process token exchanger when the token exchange url is empty.
+func NewAuthnGrpcClientInterceptor(tracer trace.Tracer, cfg RemoteResourceClientConfig) (*authnlib.GrpcClientInterceptor, error) {
+	var tc authnlib.TokenExchanger
+	if cfg.TokenExchangeURL == "" {
+		tc = ProvideInProcExchanger()
+	} else {
+		exchangeOpts := []authnlib.ExchangeClientOpts{}
+		if cfg.AllowInsecure {
+			exchangeOpts = append(exchangeOpts, authnlib.WithHTTPClient(&http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}))
+		}
+		client, err := authnlib.NewTokenExchangeClient(authnlib.TokenExchangeConfig{
+			Token:            cfg.Token,
+			TokenExchangeURL: cfg.TokenExchangeURL,
+		}, exchangeOpts...)
+		if err != nil {
+			return nil, err
+		}
+		tc = client
+	}
+
+	return authnlib.NewGrpcClientInterceptor(
+		tc,
+		authnlib.WithClientInterceptorTracer(tracer),
+		authnlib.WithClientInterceptorNamespace(cfg.Namespace),
+		authnlib.WithClientInterceptorAudience(cfg.Audiences),
+		authnlib.WithClientInterceptorIDTokenExtractor(IDTokenExtractor),
+	), nil
+}
+
 var authLogger = log.New("resource-client-auth-interceptor")
 
-func idTokenExtractor(ctx context.Context) (string, error) {
+func IDTokenExtractor(ctx context.Context) (string, error) {
 	if identity.IsServiceIdentity(ctx) {
 		return "", nil
 	}
