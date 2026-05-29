@@ -13572,6 +13572,9 @@
       "url-pattern": "Must be a valid repository URL (https://hostname/group/repository or https://hostname/group/subgroup/repository)",
       "url-required": "Repository URL is required"
     },
+    "gpg-signing-key-info": {
+      "description": "To enable verified commits, <2>generate a GPG key</2> and <6>add it to your account</6>."
+    },
     "history-view": {
       "not-found": "Not found"
     },
@@ -13854,6 +13857,15 @@
     "shared": {
       "branch-description": "The branch to use for provisioning",
       "branch-label": "Branch",
+      "commit-author-email-description": "Must match the signing key UID.",
+      "commit-author-email-label": "Commit author email",
+      "commit-author-email-placeholder": "noreply@grafana.com",
+      "commit-author-name-description": "Used as the commit author and committer.",
+      "commit-author-name-label": "Commit author name",
+      "commit-author-name-placeholder": "Grafana",
+      "commit-author-required": "Required when a signing key is set.",
+      "gpg-signing-key-description": "Armored OpenPGP private key. No passphrase.",
+      "gpg-signing-key-label": "GPG signing key",
       "path-description": "Optional. Path to the subdirectory with the resources you want to sync.",
       "path-label": "Path",
       "progress-bar": {

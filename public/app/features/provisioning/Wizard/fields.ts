@@ -24,6 +24,22 @@ export interface FieldConfig {
 const getProviderConfigs = (): Record<RepoType, Record<string, FieldConfig>> => {
   // Shared field descriptions used across multiple providers
   const shared = {
+    gpgSigningKey: {
+      label: t('provisioning.shared.gpg-signing-key-label', 'GPG signing key'),
+      description: t('provisioning.shared.gpg-signing-key-description', 'Armored OpenPGP private key. No passphrase.'),
+      // eslint-disable-next-line @grafana/i18n/no-untranslated-strings
+      placeholder: '-----BEGIN PGP PRIVATE KEY BLOCK-----',
+    },
+    commitAuthorName: {
+      label: t('provisioning.shared.commit-author-name-label', 'Commit author name'),
+      description: t('provisioning.shared.commit-author-name-description', 'Used as the commit author and committer.'),
+      placeholder: t('provisioning.shared.commit-author-name-placeholder', 'Grafana'),
+    },
+    commitAuthorEmail: {
+      label: t('provisioning.shared.commit-author-email-label', 'Commit author email'),
+      description: t('provisioning.shared.commit-author-email-description', 'Must match the signing key UID.'),
+      placeholder: t('provisioning.shared.commit-author-email-placeholder', 'noreply@grafana.com'),
+    },
     branch: {
       label: t('provisioning.shared.branch-label', 'Branch'),
       description: t('provisioning.shared.branch-description', 'The branch to use for provisioning'),
@@ -99,6 +115,9 @@ const getProviderConfigs = (): Record<RepoType, Record<string, FieldConfig>> => 
           'Allows users to choose whether to open a pull request when saving changes. If the repository does not allow direct changes to the main branch, a pull request may still be required.'
         ),
       },
+      gpgSigningKey: shared.gpgSigningKey,
+      commitAuthorName: shared.commitAuthorName,
+      commitAuthorEmail: shared.commitAuthorEmail,
     },
     gitlab: {
       token: {
@@ -150,6 +169,9 @@ const getProviderConfigs = (): Record<RepoType, Record<string, FieldConfig>> => 
           'Allows users to choose whether to open a merge request when saving changes. If the repository does not allow direct changes to the main branch, a merge request may still be required.'
         ),
       },
+      gpgSigningKey: shared.gpgSigningKey,
+      commitAuthorName: shared.commitAuthorName,
+      commitAuthorEmail: shared.commitAuthorEmail,
     },
     bitbucket: {
       token: {
@@ -209,6 +231,9 @@ const getProviderConfigs = (): Record<RepoType, Record<string, FieldConfig>> => 
           'Allows users to choose whether to open a pull request when saving changes. If the repository does not allow direct changes to the main branch, a pull request may still be required.'
         ),
       },
+      gpgSigningKey: shared.gpgSigningKey,
+      commitAuthorName: shared.commitAuthorName,
+      commitAuthorEmail: shared.commitAuthorEmail,
     },
     git: {
       token: {
@@ -265,6 +290,9 @@ const getProviderConfigs = (): Record<RepoType, Record<string, FieldConfig>> => 
           'Allows users to choose whether to open a pull request when saving changes. If the repository does not allow direct changes to the main branch, a pull request may still be required.'
         ),
       },
+      gpgSigningKey: shared.gpgSigningKey,
+      commitAuthorName: shared.commitAuthorName,
+      commitAuthorEmail: shared.commitAuthorEmail,
     },
     local: {
       path: {
@@ -292,6 +320,9 @@ export const getGitProviderFields = (
   | {
       tokenConfig: FieldConfig;
       tokenUserConfig?: FieldConfig;
+      gpgSigningKeyConfig?: FieldConfig;
+      commitAuthorNameConfig?: FieldConfig;
+      commitAuthorEmailConfig?: FieldConfig;
       urlConfig: FieldConfig;
       branchConfig: FieldConfig;
       pathConfig: FieldConfig;
@@ -306,6 +337,9 @@ export const getGitProviderFields = (
   // For git providers, these fields are guaranteed to exist
   const tokenConfig = configs.token;
   const tokenUserConfig = configs.tokenUser; // Optional field, only for some providers
+  const gpgSigningKeyConfig = configs.gpgSigningKey; // Optional, only for git-based providers
+  const commitAuthorNameConfig = configs.commitAuthorName; // Paired with gpgSigningKey
+  const commitAuthorEmailConfig = configs.commitAuthorEmail; // Paired with gpgSigningKey
   const urlConfig = configs.url;
   const branchConfig = configs.branch;
   const pathConfig = configs.path;
@@ -318,12 +352,18 @@ export const getGitProviderFields = (
   return {
     tokenConfig,
     tokenUserConfig,
+    gpgSigningKeyConfig,
+    commitAuthorNameConfig,
+    commitAuthorEmailConfig,
     urlConfig,
     branchConfig,
     pathConfig,
     prWorkflowConfig,
   };
 };
+
+export const getCommitAuthorRequiredMessage = () =>
+  t('provisioning.shared.commit-author-required', 'Required when a signing key is set.');
 
 /**
  * Get local provider field configurations that are guaranteed to exist

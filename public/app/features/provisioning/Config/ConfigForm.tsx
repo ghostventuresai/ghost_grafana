@@ -12,10 +12,12 @@ import {
   Checkbox,
   Combobox,
   ControlledCollapse,
+  Divider,
   Field,
   Input,
   RadioButtonGroup,
   SecretInput,
+  SecretTextArea,
   Stack,
   Switch,
 } from '@grafana/ui';
@@ -27,8 +29,9 @@ import {
 import { FormPrompt } from 'app/core/components/FormPrompt/FormPrompt';
 
 import { DeleteRepositoryButton } from '../Repository/DeleteRepositoryButton';
+import { GPGSigningKeyInfo } from '../Shared/GPGSigningKeyInfo';
 import { TokenPermissionsInfo } from '../Shared/TokenPermissionsInfo';
-import { getGitProviderFields, getLocalProviderFields } from '../Wizard/fields';
+import { getCommitAuthorRequiredMessage, getGitProviderFields, getLocalProviderFields } from '../Wizard/fields';
 import { PROVISIONING_URL } from '../constants';
 import { useConnectionOptions } from '../hooks/useConnectionOptions';
 import { useCreateOrUpdateRepository } from '../hooks/useCreateOrUpdateRepository';
@@ -80,6 +83,10 @@ export function ConfigForm({ data }: ConfigFormProps) {
 
   const isEdit = Boolean(repositoryName);
   const [tokenConfigured, setTokenConfigured] = useState(isEdit);
+  const [signingKeyConfigured, setSigningKeyConfigured] = useState(Boolean(data?.secure?.gpgSigningKey?.name));
+  const signingKeyValue = watch('gpgSigningKey');
+  const authorRequired = Boolean(signingKeyValue);
+  const authorRequiredMessage = getCommitAuthorRequiredMessage();
   const [isLoading, setIsLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | undefined>();
   const [type, readOnly] = watch(['type', 'readOnly']);
@@ -136,7 +143,7 @@ export function ConfigForm({ data }: ConfigFormProps) {
     setSubmitError(undefined);
     try {
       const spec = dataToSpec(form);
-      await submitData(spec, form.token);
+      await submitData(spec, form.token, form.gpgSigningKey);
     } catch (err) {
       if (isFetchError(err)) {
         const fieldErrors = getConfigFormErrors(err.data);
@@ -434,6 +441,80 @@ export function ConfigForm({ data }: ConfigFormProps) {
               </Field>
             </Stack>
           </ControlledCollapse>
+        )}
+
+        {gitFields?.gpgSigningKeyConfig && gitFields.commitAuthorNameConfig && gitFields.commitAuthorEmailConfig && (
+          <>
+            <Divider spacing={0} />
+            {hasTokenInstructions && <GPGSigningKeyInfo type={type} />}
+            <Field
+              noMargin
+              htmlFor="gpgSigningKey"
+              label={gitFields.gpgSigningKeyConfig.label}
+              description={gitFields.gpgSigningKeyConfig.description}
+              error={errors?.gpgSigningKey?.message}
+              invalid={!!errors.gpgSigningKey}
+            >
+              <Controller
+                name="gpgSigningKey"
+                control={control}
+                render={({ field: { ref, ...field } }) => (
+                  <SecretTextArea
+                    {...field}
+                    id="gpgSigningKey"
+                    invalid={!!errors.gpgSigningKey}
+                    placeholder={gitFields.gpgSigningKeyConfig?.placeholder}
+                    isConfigured={signingKeyConfigured}
+                    onReset={() => {
+                      setValue('gpgSigningKey', '');
+                      setValue('commit.authorName', '');
+                      setValue('commit.authorEmail', '');
+                      setSigningKeyConfigured(false);
+                    }}
+                    rows={8}
+                    grow
+                  />
+                )}
+              />
+            </Field>
+            <Field
+              noMargin
+              htmlFor="commit-author-name"
+              required={authorRequired}
+              label={gitFields.commitAuthorNameConfig.label}
+              description={gitFields.commitAuthorNameConfig.description}
+              error={errors?.commit?.authorName?.message}
+              invalid={!!errors?.commit?.authorName}
+            >
+              <Input
+                id="commit-author-name"
+                disabled={!signingKeyValue}
+                {...register('commit.authorName', {
+                  validate: (val) => !authorRequired || (val?.trim() ?? '').length > 0 || authorRequiredMessage,
+                })}
+                placeholder={gitFields.commitAuthorNameConfig.placeholder}
+              />
+            </Field>
+            <Field
+              noMargin
+              htmlFor="commit-author-email"
+              required={authorRequired}
+              label={gitFields.commitAuthorEmailConfig.label}
+              description={gitFields.commitAuthorEmailConfig.description}
+              error={errors?.commit?.authorEmail?.message}
+              invalid={!!errors?.commit?.authorEmail}
+            >
+              <Input
+                id="commit-author-email"
+                type="email"
+                disabled={!signingKeyValue}
+                {...register('commit.authorEmail', {
+                  validate: (val) => !authorRequired || (val?.trim() ?? '').length > 0 || authorRequiredMessage,
+                })}
+                placeholder={gitFields.commitAuthorEmailConfig.placeholder}
+              />
+            </Field>
+          </>
         )}
 
         <Stack gap={2}>

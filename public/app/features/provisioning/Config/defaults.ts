@@ -20,6 +20,8 @@ export function getDefaultValues({
       type: 'github',
       title: t('provisioning.get-default-values.title.repository', 'Repository'),
       token: '',
+      gpgSigningKey: '',
+      commit: { authorName: '', authorEmail: '' },
       url: '',
       branch: '',
       generateDashboardPreviews: false,

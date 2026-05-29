@@ -1,35 +1,43 @@
-import { memo, useEffect } from 'react';
-import { useFormContext } from 'react-hook-form';
+import { memo, useEffect, useState } from 'react';
+import { Controller, useFormContext } from 'react-hook-form';
 
 import { Trans, t } from '@grafana/i18n';
-import { Checkbox, Field, Input, Stack, Text, TextLink } from '@grafana/ui';
+import { Checkbox, Divider, Field, Input, SecretTextArea, Stack, Text, TextLink } from '@grafana/ui';
 import { useGetFrontendSettingsQuery } from 'app/api/clients/provisioning/v0alpha1';
 
 import { EnablePushToConfiguredBranchOption } from '../Config/EnablePushToConfiguredBranchOption';
 import { checkImageRenderer, checkImageRenderingAllowed, checkPublicAccess } from '../GettingStarted/features';
+import { GPGSigningKeyInfo } from '../Shared/GPGSigningKeyInfo';
+import { getHasTokenInstructions } from '../utils/git';
 import { isGitProvider } from '../utils/repositoryTypes';
 
 import { useStepStatus } from './StepStatusContext';
-import { getGitProviderFields } from './fields';
+import { getCommitAuthorRequiredMessage, getGitProviderFields } from './fields';
 import { type WizardFormData } from './types';
 
 export const FinishStep = memo(function FinishStep() {
   const { setStepStatusInfo, hasStepError } = useStepStatus();
   const {
     register,
+    control,
     watch,
     setValue,
     formState: { errors },
   } = useFormContext<WizardFormData>();
   const settings = useGetFrontendSettingsQuery();
+  const [signingKeyConfigured, setSigningKeyConfigured] = useState(false);
 
   const [type, readOnly] = watch(['repository.type', 'repository.readOnly']);
+  const signingKeyValue = watch('repository.gpgSigningKey');
+  const requireAuthor = Boolean(signingKeyValue);
+  const authorRequiredMessage = getCommitAuthorRequiredMessage();
 
   const isGithub = type === 'github';
   const isGitBased = isGitProvider(type);
   const isPublic = checkPublicAccess();
   const hasImageRenderer = checkImageRenderer();
   const imageRenderingAllowed = checkImageRenderingAllowed(settings.data);
+  const hasTokenInstructions = getHasTokenInstructions(type);
 
   // Set sync enabled by default
   useEffect(() => {
@@ -159,6 +167,80 @@ export const FinishStep = memo(function FinishStep() {
             placeholder={t('provisioning.finish-step.placeholder-webhook-url', 'https://grafana.example.com')}
           />
         </Field>
+      )}
+
+      {gitFields?.gpgSigningKeyConfig && gitFields.commitAuthorNameConfig && gitFields.commitAuthorEmailConfig && (
+        <>
+          <Divider spacing={0} />
+          {hasTokenInstructions && <GPGSigningKeyInfo type={type} />}
+          <Field
+            noMargin
+            htmlFor="gpgSigningKey"
+            label={gitFields.gpgSigningKeyConfig.label}
+            description={gitFields.gpgSigningKeyConfig.description}
+            error={errors?.repository?.gpgSigningKey?.message}
+            invalid={!!errors?.repository?.gpgSigningKey}
+          >
+            <Controller
+              name="repository.gpgSigningKey"
+              control={control}
+              render={({ field: { ref, ...field } }) => (
+                <SecretTextArea
+                  {...field}
+                  id="gpgSigningKey"
+                  invalid={!!errors?.repository?.gpgSigningKey}
+                  placeholder={gitFields.gpgSigningKeyConfig?.placeholder}
+                  isConfigured={signingKeyConfigured}
+                  onReset={() => {
+                    setValue('repository.gpgSigningKey', '');
+                    setValue('repository.commit.authorName', '');
+                    setValue('repository.commit.authorEmail', '');
+                    setSigningKeyConfigured(false);
+                  }}
+                  rows={8}
+                  grow
+                />
+              )}
+            />
+          </Field>
+          <Field
+            noMargin
+            htmlFor="commit-author-name"
+            required={requireAuthor}
+            label={gitFields.commitAuthorNameConfig.label}
+            description={gitFields.commitAuthorNameConfig.description}
+            error={errors?.repository?.commit?.authorName?.message}
+            invalid={!!errors?.repository?.commit?.authorName}
+          >
+            <Input
+              id="commit-author-name"
+              disabled={!signingKeyValue}
+              {...register('repository.commit.authorName', {
+                validate: (val) => !requireAuthor || (val?.trim() ?? '').length > 0 || authorRequiredMessage,
+              })}
+              placeholder={gitFields.commitAuthorNameConfig.placeholder}
+            />
+          </Field>
+          <Field
+            noMargin
+            htmlFor="commit-author-email"
+            required={requireAuthor}
+            label={gitFields.commitAuthorEmailConfig.label}
+            description={gitFields.commitAuthorEmailConfig.description}
+            error={errors?.repository?.commit?.authorEmail?.message}
+            invalid={!!errors?.repository?.commit?.authorEmail}
+          >
+            <Input
+              id="commit-author-email"
+              type="email"
+              disabled={!signingKeyValue}
+              {...register('repository.commit.authorEmail', {
+                validate: (val) => !requireAuthor || (val?.trim() ?? '').length > 0 || authorRequiredMessage,
+              })}
+              placeholder={gitFields.commitAuthorEmailConfig.placeholder}
+            />
+          </Field>
+        </>
       )}
     </Stack>
   );
