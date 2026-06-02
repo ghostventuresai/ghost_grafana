@@ -154,7 +154,7 @@ describe('VariableQueryRunner', () => {
         runner,
         expect: () => {
           expect(queryRunner.runRequest).toHaveBeenCalledTimes(1);
-          const [, request] = queryRunner.runRequest.mock.calls[0];
+          const [, request] = jest.mocked(queryRunner.runRequest).mock.calls[0];
           expect(request.dashboardUID).toBe(key);
         },
         done,
