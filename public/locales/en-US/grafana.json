@@ -13227,8 +13227,6 @@
       "url-required": "Repository URL is required"
     },
     "bootstrap-step": {
-      "dashboards-count_one": "{{count}} dashboard",
-      "dashboards-count_other": "{{count}} dashboard",
       "description-clear-repository-connection": "This name will be used for the repository connection and the folder displayed in the UI",
       "empty": "Empty",
       "error-field-required": "This field is required.",
@@ -13240,8 +13238,6 @@
       "external-storage-label": "External storage",
       "files-count_one": "{{count}} files",
       "files-count_other": "{{count}} files",
-      "folders-count_one": "{{count}} folder",
-      "folders-count_other": "{{count}} folder",
       "label-display-name": "Display name",
       "placeholder-my-repository-connection": "My repository connection",
       "retry-action": "Retry",
@@ -13258,16 +13254,11 @@
       "aria-label-copy": "Copy code to clipboard"
     },
     "commit-message": {
-      "dashboard-create-default": "New dashboard: {{title}}",
-      "dashboard-delete-default": "Delete dashboard: {{title}}",
-      "dashboard-move-default": "Move dashboard: {{title}}",
-      "dashboard-rename-default": "Rename dashboard: {{title}}",
-      "dashboard-update-default": "Save dashboard: {{title}}",
-      "folder-create-default": "Create folder: {{title}}",
-      "folder-delete-default": "Delete folder: {{title}}",
-      "folder-move-default": "Move folder: {{title}}",
-      "folder-rename-default": "Rename folder: {{title}}",
-      "folder-update-default": "Save folder: {{title}}"
+      "create-default": "Create resource: {{title}}",
+      "delete-default": "Delete resource: {{title}}",
+      "move-default": "Move resource: {{title}}",
+      "rename-default": "Rename resource: {{title}}",
+      "update-default": "Update resource: {{title}}"
     },
     "config-form": {
       "alert-repository-settings-saved": "Repository settings saved",
@@ -13826,6 +13817,12 @@
       "pure-git": "Pure Git",
       "pure-git-description": "Connect to any Git repository",
       "pure-git-tooltip": "Connects to any Git repository using Smart HTTP protocol v2. Core sync workflow without provider-specific features (webhooks, PR comments, deep links)."
+    },
+    "resource-kind": {
+      "dashboards": "Dashboards",
+      "folders": "Folders",
+      "library-panels": "Library panels",
+      "playlists": "Playlists"
     },
     "resource-tree": {
       "header-hash": "Hash",

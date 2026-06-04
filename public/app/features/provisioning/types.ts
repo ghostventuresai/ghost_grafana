@@ -85,8 +85,12 @@ export interface StatusInfo {
   message?: string | string[];
 }
 
-// Tree view types for combined Resources/Files view
-export type ItemType = 'Folder' | 'File' | 'Dashboard';
+// Tree view types for combined Resources/Files view.
+// A tree node's type is either a resource kind from RESOURCE_KINDS (e.g. 'Folder',
+// 'Dashboard', 'LibraryPanel', 'Playlist') or the structural 'File' for a plain,
+// non-resource file. It's a plain string (not a hand-maintained union) so the
+// descriptor registry stays the single source of kinds — see utils/resourceKinds.ts.
+export type ItemType = string;
 export type SyncStatus = 'synced' | 'pending';
 
 export interface TreeItem {

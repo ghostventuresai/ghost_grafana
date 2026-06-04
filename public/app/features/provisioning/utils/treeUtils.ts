@@ -4,6 +4,7 @@ import { type ResourceListItem } from 'app/api/clients/provisioning/v0alpha1';
 import { type FileDetails, type FlatTreeItem, type ItemType, type SyncStatus, type TreeItem } from '../types';
 
 import { getFolderMetadataPath, getParentFolderResourceHash, isFolderMetadataPath } from './folderMetadata';
+import { findResourceKind, isResourceItemType, RESOURCE_KINDS } from './resourceKinds';
 
 const collator = new Intl.Collator();
 
@@ -57,14 +58,13 @@ export function mergeFilesAndResources(files: unknown[], resources: ResourceList
 }
 
 export function getItemType(path: string, resource?: ResourceListItem): ItemType {
-  if (resource?.resource === 'dashboards') {
-    return 'Dashboard';
-  }
-  if (resource?.resource === 'folders') {
-    return 'Folder';
+  if (resource) {
+    // A resource node's type is its kind (e.g. 'Dashboard', 'Folder', 'LibraryPanel');
+    // a resource of an unknown kind is shown as a plain file.
+    return findResourceKind(resource.group, resource.resource)?.kind ?? 'File';
   }
   // Inferred folder (no extension means it's a folder from file paths)
-  if (!resource && !path.includes('.')) {
+  if (!path.includes('.')) {
     return 'Folder';
   }
   // Unsynced files are "File" - don't infer Dashboard from .json
@@ -78,16 +78,15 @@ export function getDisplayTitle(path: string, resource?: ResourceListItem): stri
   return path.split('/').pop() ?? path;
 }
 
+// Icons keyed by tree item type (resource kind), derived from the per-kind
+// descriptors so a new tree kind only needs an entry in RESOURCE_KINDS.
+const ITEM_TYPE_ICONS: Record<string, IconName> = {};
+for (const descriptor of RESOURCE_KINDS) {
+  ITEM_TYPE_ICONS[descriptor.kind] = descriptor.icon;
+}
+
 export function getIconName(type: ItemType): IconName {
-  switch (type) {
-    case 'Folder':
-      return 'folder';
-    case 'Dashboard':
-      return 'apps';
-    case 'File':
-    default:
-      return 'file-alt';
-  }
+  return ITEM_TYPE_ICONS[type] ?? 'file-alt';
 }
 
 export function getStatus(fileHash?: string, resourceHash?: string): SyncStatus {
@@ -124,7 +123,9 @@ export function buildTree(mergedItems: MergedItem[]): TreeItem[] {
   for (const item of mergedItems) {
     const type = getItemType(item.path, item.resource);
     const isFolderMetadata = isFolderMetadataPath(item.path);
-    const showStatus = type === 'Dashboard' || type === 'Folder' || item.path.endsWith('.json');
+    // Resource-backed tree kinds (folders, dashboards, library panels, ...) and
+    // unsynced .json files carry a sync status; plain files do not.
+    const showStatus = isResourceItemType(type) || item.path.endsWith('.json');
     const resourceHash = isFolderMetadata
       ? getParentFolderResourceHash(item.path, lookupResourceHash)
       : item.resource?.hash;

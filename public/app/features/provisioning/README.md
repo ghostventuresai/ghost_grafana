@@ -120,24 +120,80 @@ import { getManagerIdentity, getSourcePath } from 'app/features/provisioning/uti
 
 On the folder page it is shown when the folder has a metadata file (its `sourcePath`).
 
+## Per-kind UI metadata
+
+Per-kind UI knowledge (group, plural resource, k8s kind, icon, listing route, per-resource view route
+and label) lives in a single descriptor registry, [`utils/resourceKinds.ts`](./utils/resourceKinds.ts).
+Call sites read from it instead of carrying their own `switch`/`if` chains, so **adding a new kind is
+one entry** in `RESOURCE_KINDS`. The resource tree node's [`ItemType`](./types.ts) is just the
+descriptor's `kind` (or the structural `'File'`), so there is no separate per-kind list to maintain.
+
+There is intentionally **no feature-toggle field**: the backend is the source of truth for which
+kinds are provisioned, so the stats/resources APIs only ever return kinds the server manages. The UI
+just renders whatever they report, resolved through this registry (unknown kinds degrade gracefully).
+
+```ts
+import {
+  getResourceIcon,
+  getResourceLabel,
+  getResourceListUrl,
+  resolveResourceKind,
+} from 'app/features/provisioning/utils/resourceKinds';
+
+// Drive listing/label/icon from the descriptor (graceful fallback for unknown kinds):
+const href = getResourceListUrl(stat.group, stat.resource, { repoName, syncTarget });
+const label = getResourceLabel(stat.group, stat.resource);
+const icon = getResourceIcon(stat.group, stat.resource);
+```
+
+Lookups, in order of specificity:
+
+- `findResourceKind(group, resource)` — **strict** group+resource match. Use it whenever both are
+  known (e.g. classifying a tree node). The API group is **not** unique — dashboards and library
+  panels both live under `dashboard.grafana.app` — so `resource` is the discriminator.
+- `getResourceKindByKind(kind)` — by the singular kind (drives `getResourceViewUrl`, bulk-action refs).
+- `resolveResourceKind(group, resource)` — **lenient** match for stats, which may carry the full
+  group, only the group, or a legacy plural-as-group value. A bare group resolves to that group's
+  primary (first-declared) kind.
+
+`getResourceViewUrl(kind, name)` builds the in-app link to a single resource (undefined for kinds
+without a detail page). Labels and counts avoid interpolating the kind into a translation: the kind's
+own localized label comes from `getLabel()`, and count strings are composed in code
+(`getResourceCountLabel(descriptor, count)` → `` `${count} ${label}` ``).
+
+### Worked example — library panels
+
+Library panels are already wired as a descriptor entry: group `dashboard.grafana.app`, resource
+`librarypanels`, kind `LibraryPanel`, icon `library-panel`, listing route `/library-panels`. The
+`kind` doubles as the tree item type, so they render in the resource tree automatically. They have no
+per-resource detail page, so `getViewUrl` is omitted (no "View" link, "Source" still shows). Once the
+backend reports `dashboard.grafana.app/librarypanels` in repository stats, listings, the overview, the
+tree and the migration wizard pick them up with no further UI edits. Alert rules
+(`rules.alerting.grafana.app/alertrules`) are the next obvious entry.
+
 ## Adding provisioning awareness to a new resource — checklist
 
 1. **Confirm the resource is served from the app platform API** so its `metadata.annotations` carry
    the manager annotations (most `*.grafana.app` resources do).
-2. **Detect state** with the helpers above — never compare annotation strings inline.
-3. **Show the badge** in listing and edit views with `ManagedBadge`.
-4. **Gate edits** for managed resources that are read-only (disable the form / show a banner). Repo-
+2. **Add a descriptor entry** to [`RESOURCE_KINDS`](./utils/resourceKinds.ts) (group, resource, kind,
+   icon, listing route, optional per-resource `getViewUrl`, and label). Listings, the resource tree
+   (keyed on `kind`), the overview, the migration wizard and bulk actions pick it up automatically.
+3. **Detect state** with the helpers above — never compare annotation strings inline.
+4. **Show the badge** in listing and edit views with `ManagedBadge`.
+5. **Gate edits** for managed resources that are read-only (disable the form / show a banner). Repo-
    managed resources should route through the provisioning edit flow; for richer repository context
    (read-only repo, orphaned repo, source link) use
    [`useGetResourceRepositoryView`](./hooks/useGetResourceRepositoryView.ts).
-5. **Respect the feature toggle** — repository provisioning UI is behind
-   `config.featureToggles.provisioning`. Guard repository-specific UI with it.
-6. **Test** the managed/provisioned/unmanaged cases. See
+6. **Respect the feature toggle** — repository provisioning UI is behind
+   `config.featureToggles.provisioning`, and per-kind support is gated by the kind's own toggle
+   (`ResourceKindDescriptor.toggle`).
+7. **Test** the managed/provisioned/unmanaged cases. See
    [`utils/managedResource.test.ts`](./utils/managedResource.test.ts) for the helper contract.
 
 ## Reference
 
 - `app/features/apiserver/types.ts` — annotation constants and `ManagerKind`.
+- `utils/resourceKinds.ts` — per-kind UI metadata registry (label, icon, route, toggle).
 - `utils/managedResource.ts` — generic managed/provisioned helpers.
 - `components/ManagedBadge.tsx` — shared managed/provisioned badge.
 - `components/ReadOnlyBadge.tsx` — shared read-only badge.
