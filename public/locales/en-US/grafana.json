@@ -1188,6 +1188,24 @@
       "label-metric": "Metric",
       "label-pending-period": "Pending period"
     },
+    "evaluation-chain": {
+      "drawer": {
+        "alert-rule": "Alert rule",
+        "error": "Failed to load chain",
+        "evaluation-order": "Evaluation order",
+        "interval": "Interval",
+        "loading": "Loading chain details...",
+        "mode": "Mode",
+        "recording-rule": "Recording rule",
+        "rules-count": "Rules",
+        "title": "Evaluation chain",
+        "you-are-here": "You are here"
+      },
+      "link": {
+        "label": "Open evaluation chain (position {{position}} of {{total}})",
+        "text": "Evaluation chain"
+      }
+    },
     "evaluation-group": {
       "label-delete": "Delete",
       "label-export": "Export",

@@ -14,6 +14,9 @@ import {
   UnknownRuleListItem,
 } from './components/AlertRuleListItem';
 import { RuleActionsButtons } from './components/RuleActionsButtons.V2';
+import { useChainDrawer } from './evaluation-chains/ChainDrawerContext';
+import { EvaluationChainLink } from './evaluation-chains/EvaluationChainLink';
+import { useGrafanaRuleChainMembership } from './evaluation-chains/useGrafanaRuleChainMembership';
 
 interface GrafanaRuleListItemProps {
   rule: GrafanaPromRuleDTO;
@@ -33,12 +36,23 @@ export function GrafanaRuleListItem({
   evalIntervalSeconds,
 }: GrafanaRuleListItemProps) {
   const { name, uid, labels, provenance } = rule;
+  const membership = useGrafanaRuleChainMembership(rule);
+  const { openChainDrawer } = useChainDrawer();
 
   const groupUrl = groups.detailsPageLink(
     GRAFANA_RULES_SOURCE_NAME,
     groupIdentifier.namespace.uid,
     groupIdentifier.groupName
   );
+
+  const chainLink = membership ? (
+    <EvaluationChainLink
+      chainId={membership.id}
+      position={membership.position}
+      total={membership.total}
+      onClick={openChainDrawer}
+    />
+  ) : undefined;
 
   const commonProps: RuleListItemCommonProps = {
     name,
@@ -71,12 +85,13 @@ export function GrafanaRuleListItem({
         instancesCount={instancesCount}
         operation={operation}
         showLocation={showLocation}
+        chainLink={chainLink}
       />
     );
   }
 
   if (prometheusRuleType.grafana.recordingRule(rule)) {
-    return <RecordingRuleListItem {...commonProps} showLocation={showLocation} />;
+    return <RecordingRuleListItem {...commonProps} showLocation={showLocation} chainLink={chainLink} />;
   }
 
   return <UnknownRuleListItem ruleName={name} groupIdentifier={groupIdentifier} ruleDefinition={rule} />;
