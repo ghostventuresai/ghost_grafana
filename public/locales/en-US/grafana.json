@@ -13637,9 +13637,22 @@
       "truncated": "Message truncated"
     },
     "migrate": {
+      "drawer-cancel": "Cancel",
+      "drawer-description": "All dashboards and folders will be migrated into the selected repository. This is a one-time operation.",
+      "drawer-title": "Migrate to GitOps",
       "header-subtitle": "Manage your dashboards and folders like code — every change tracked, every update reviewed, every environment reproducible. Connect a Git repository to get started.",
       "header-title": "Migrate to GitOps",
-      "intro": "The guided migration workflow is on its way. In the meantime, read the <2>provisioning documentation</2> to learn how Git Sync keeps Grafana and your repository in step."
+      "intro": "Move your existing dashboards and folders into a Git repository. You will pick the target repository and review what happens next.",
+      "loading-stats": "Checking for resources to migrate…",
+      "migrate-button": "Migrate everything",
+      "migrate-button-disabled-tooltip": "Select a target repository first",
+      "repo-description": "The repository your dashboards and folders will be migrated into.",
+      "repo-label": "Target repository",
+      "repo-placeholder": "Select a repository",
+      "selective-coming-soon": "Migrating only selected dashboards and folders is coming soon.",
+      "start-button": "Start migration",
+      "success-description": "There are no dashboards or folders left to migrate. New changes are tracked and reviewed in your repository, then provisioned back into Grafana.",
+      "success-title": "Everything is managed in Git"
     },
     "missing-folder-metadata-banner": {
       "error-message": "Could not verify whether this folder has a metadata file. Please try again later.",
