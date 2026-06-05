@@ -4,7 +4,17 @@ import { Controller, type FieldErrors, type FieldPath, type UseFormReturn } from
 import { selectors } from '@grafana/e2e-selectors';
 import { Trans, t } from '@grafana/i18n';
 import { ExpressionDatasourceRef } from '@grafana/runtime/internal';
-import { Button, Field, type FormFieldErrors, type FormsOnSubmit, Stack, Input, Alert } from '@grafana/ui';
+import {
+  Button,
+  Field,
+  type FormFieldErrors,
+  type FormsOnSubmit,
+  Icon,
+  Stack,
+  Input,
+  Alert,
+  Tooltip,
+} from '@grafana/ui';
 import { FolderPicker } from 'app/core/components/Select/FolderPicker';
 import { DataSourcePicker } from 'app/features/datasources/components/picker/DataSourcePicker';
 
@@ -40,7 +50,14 @@ export const ImportDashboardFormV2 = ({
 }: Props) => {
   const [isSubmitted, setSubmitted] = useState(false);
   const [uidReset, setUidReset] = useState(false);
-  const [selectedDataSources, setSelectedDataSources] = useState<Record<string, DatasourceSelection>>({});
+  const [selectedDataSources, setSelectedDataSources] = useState<Record<string, DatasourceSelection>>(() =>
+    Object.fromEntries(
+      inputs.dataSources
+        .filter((input) => input.matchedDatasource)
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+        .map((input) => [`datasource-${input.name}`, input.matchedDatasource!])
+    )
+  );
 
   /*
     This useEffect is needed for overwriting a dashboard. It
@@ -135,10 +152,11 @@ export const ImportDashboardFormV2 = ({
           }
 
           const dataSourceOption = `datasource-${input.name}`;
+          const fieldLabel = renderDatasourceFieldLabel(input);
 
           return (
             <Field
-              label={input.name}
+              label={fieldLabel}
               description={input.description}
               key={dataSourceOption}
               invalid={!!errors[dataSourceOption]}
@@ -147,6 +165,7 @@ export const ImportDashboardFormV2 = ({
             >
               <Controller<ImportFormDataV2, FieldPath<ImportFormDataV2>>
                 name={dataSourceOption}
+                defaultValue={input.matchedDatasource}
                 render={({ field: { ref, ...field } }) => (
                   <DataSourcePicker
                     {...field}
@@ -221,6 +240,42 @@ export const ImportDashboardFormV2 = ({
     </Stack>
   );
 };
+
+function renderDatasourceFieldLabel(input: DataSourceInput) {
+  const labelText = input.label || input.name;
+  const panels = input.usedByPanels;
+
+  if (!panels || panels.length === 0) {
+    return labelText;
+  }
+
+  const tooltipContent = (
+    <div>
+      <Trans i18nKey="manage-dashboards.import-dashboard-form.datasource-used-by-panels">Used by panels:</Trans>
+      <ul style={{ margin: 0, paddingInlineStart: '1.25em' }}>
+        {panels.map((title) => (
+          <li key={title}>{title}</li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  return (
+    <Stack direction="row" alignItems="center" gap={0.5}>
+      <span>{labelText}</span>
+      <Tooltip content={tooltipContent} placement="top" interactive>
+        <Icon
+          name="info-circle"
+          size="sm"
+          aria-label={t(
+            'manage-dashboards.import-dashboard-form.datasource-usage-aria-label',
+            'Show panels that use this datasource'
+          )}
+        />
+      </Tooltip>
+    </Stack>
+  );
+}
 
 function getButtonVariant(errors: FormFieldErrors<ImportFormDataV2>) {
   return errors && (errors.dashboard?.title || errors.k8s?.name) ? 'destructive' : 'primary';
