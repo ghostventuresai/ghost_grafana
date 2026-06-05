@@ -64,7 +64,7 @@ export function queriesWithUpdatedReferences(
         ...condition,
         query: {
           ...condition.query,
-          params: condition.query.params.map((param: string) => (param === previousRefId ? newRefId : param)),
+          params: (condition.query.params ?? []).map((param: string) => (param === previousRefId ? newRefId : param)),
         },
       }));
 
