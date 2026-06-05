@@ -62,7 +62,7 @@ func (s *Service) Authenticate(ctx context.Context, req *authnv1.AuthenticateReq
 		s.log.Error("Authenticate request error", "error", errExpectedNamespace)
 		return &authnv1.AuthenticateResponse{
 			Code: authnv1.AuthenticateCode_AUTHENTICATE_CODE_FAILED,
-		}, errExpectedNamespace
+		}, nil
 	}
 
 	ctx = request.WithNamespace(ctx, req.Namespace)
@@ -80,7 +80,14 @@ func (s *Service) Authenticate(ctx context.Context, req *authnv1.AuthenticateReq
 		resp, err := c.Authenticate(ctx, req)
 		if err != nil {
 			s.log.Error("Client authentication error", "client", c.Name(), "error", err)
-			grpclog.AddFields(ctx, grpclog.Fields{"authn.client", c.Name(), "authn.namespace", req.GetNamespace()})
+			fields := grpclog.Fields{"authn.client", c.Name(), "authn.namespace", req.GetNamespace()}
+			if resp != nil {
+				fields = append(fields, "authn.code", resp.Code.String())
+			}
+			grpclog.AddFields(ctx, fields)
+			if resp != nil && resp.Code != authnv1.AuthenticateCode_AUTHENTICATE_CODE_UNSPECIFIED {
+				return resp, nil
+			}
 			return nil, err
 		}
 
