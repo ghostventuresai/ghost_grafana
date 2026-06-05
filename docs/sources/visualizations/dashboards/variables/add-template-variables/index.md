@@ -46,54 +46,11 @@ menuTitle: Add variables
 title: Add variables
 description: Learn about the types of variables you can add to dashboards and how
 weight: 100
-refs:
-  add:
-    - pattern: /docs/grafana/
-      destination: /docs/grafana/<GRAFANA_VERSION>/dashboards/variables/add-template-variables/
-    - pattern: /docs/grafana-cloud/
-      destination: /docs/grafana-cloud/visualizations/dashboards/variables/add-template-variables/
-  inspect:
-    - pattern: /docs/grafana/
-      destination: /docs/grafana/<GRAFANA_VERSION>/dashboards/variables/inspect-variable/
-    - pattern: /docs/grafana-cloud/
-      destination: /docs/grafana-cloud/visualizations/dashboards/variables/inspect-variable/
-  prometheus-query-variables:
-    - pattern: /docs/grafana/
-      destination: /docs/grafana/<GRAFANA_VERSION>/datasources/prometheus/template-variables/#use-**rate_interval
-    - pattern: /docs/grafana-cloud/
-      destination: /docs/grafana-cloud/connect-externally-hosted/data-sources/prometheus/template-variables/#use-**rate_interval
-  raw-variable-format:
-    - pattern: /docs/grafana/
-      destination: /docs/grafana/<GRAFANA_VERSION>/dashboards/variables/variable-syntax/#raw
-    - pattern: /docs/grafana-cloud/
-      destination: /docs/grafana-cloud/visualizations/dashboards/variables/variable-syntax/#raw
-  data-source:
-    - pattern: /docs/grafana/
-      destination: /docs/grafana/<GRAFANA_VERSION>/datasources/
-    - pattern: /docs/grafana-cloud/
-      destination: /docs/grafana-cloud/connect-externally-hosted/data-sources/
-  raw-format:
-    - pattern: /docs/grafana/
-      destination: /docs/grafana/<GRAFANA_VERSION>/dashboards/variables/variable-syntax/#raw
-    - pattern: /docs/grafana-cloud/
-      destination: /docs/grafana-cloud/visualizations/dashboards/variables/variable-syntax/#raw
-  add-a-data-source:
-    - pattern: /docs/grafana/
-      destination: /docs/grafana/<GRAFANA_VERSION>/datasources/#add-a-data-source
-    - pattern: /docs/grafana-cloud/
-      destination: /docs/grafana-cloud/connect-externally-hosted/data-sources/#add-a-data-source
-  filter-dashboard:
-    - pattern: /docs/grafana/
-      destination: /docs/grafana/<GRAFANA_VERSION>/dashboards/use-dashboards/#filter-dashboard-data
-    - pattern: /docs/grafana-cloud/
-      destination: /docs/grafana-cloud/visualizations/dashboards/use-dashboards/#filter-dashboard-data
 ---
 
 # Add variables
 
 The following table lists the types of variables shipped with Grafana.
-
-<!-- vale Grafana.Spelling = NO -->
 
 <!-- prettier-ignore-start -->
 
@@ -112,7 +69,7 @@ The following table lists the types of variables shipped with Grafana.
 
 <!-- prettier-ignore-end -->
 
-## Enter General options
+## Enter General options for any variable
 
 You must enter general options for any type of variable that you create.
 To create a variable, follow these steps:
@@ -123,7 +80,7 @@ To create a variable, follow these steps:
 1. In the toolbar, click the **Dashboard options** icon to open the sidebar.
 1. In the sidebar, click **Settings**.
 1. Go to the **Variables** tab.
-1. Click **Add variable**, or if there are already existing variables, **+ New variable**.
+1. Click **Add variable**, or if there are already variables, **+ New variable**.
 1. Choose an option in the **Select variable type** drop-down list.
 
 {{< shared id="add-variable" >}}
@@ -180,62 +137,69 @@ Query variables are generally only supported for strings. If your query returns 
 Query expressions can contain references to other variables and in effect create linked variables. Grafana detects this and automatically refreshes a variable when one of its linked variables change.
 
 {{< admonition type="note" >}}
-Query expressions are different for each data source. For more information, refer to the documentation for your [data source](ref:data-source).
+Query expressions are different for each data source. For more information, refer to the documentation for your [data source](https://grafana.com/docs/grafana/<GRAFANA_VERSION>/datasources/).
 {{< /admonition >}}
 
-1. [Enter general options](#enter-general-options).
-1. Under the **Query options** section of the page, select a target data source in the **Data source** drop-down list.
-   You can also click **Open advanced data source picker** to see more options, including adding a data source (Admins only).
-   For more information about data sources, refer to [Add a data source](ref:add-a-data-source).
+1. [Enter general options](#enter-general-options-for-any-variable).
+1. Configure the following options:
 
-1. In the **Query type** drop-down list, select an option and fill in the query fields accordingly.
-   - The query field varies according to your data source. Some data sources have custom query editors.
-   - Each data source defines how the variable values are extracted. The typical implementation uses every string value returned from the data source response as a variable value. Make sure to double-check the documentation for the data source.
-   - Some data sources let you provide custom "display names" for the values. For instance, the PostgreSQL, MySQL, and Microsoft SQL Server plugins handle this by looking for fields named `__text` and `__value` in the result. Other data sources may look for `text` and `value` or use a different approach. Always remember to double-check the documentation for the data source.
-   - If you need more room in a single input field query editor, then hover your cursor over the lines in the lower right corner of the field and drag downward to expand.
+   | Option              | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+   | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Data source         | Select a target data source in the **Data source** drop-down list. You can also click **Open advanced data source picker** to see more options, including adding a data source (Admins only). For more information about data sources, refer to [Add a data source](https://grafana.com/docs/grafana/<GRAFANA_VERSION>/datasources/#add-a-data-source).                                                                                                                                                                                 |
+   | Query type          | Select an option in the drop-down list and fill in the query fields accordingly. For more information, refer to the [Query type](#query-type) section following these steps.                                                                                                                                                                                                                                                                                                                                                            |
+   | Regex               | (Optional) Type a regular expression in the field to filter or capture specific parts of the names returned by your data source query. To see examples, refer to [Filter variables with a regular expression](#filter-variables-with-regex).                                                                                                                                                                                                                                                                                            |
+   | Apply regex to      | Select **Variable value** or **Display text** to choose where the regex pattern is applied. The default is **Variable value**.                                                                                                                                                                                                                                                                                                                                                                                                          |
+   | Sort                | Select the sort order for values to be displayed in the drop-down list. The default option, **Disabled**, means that the order of options returned by your data source query is used.                                                                                                                                                                                                                                                                                                                                                   |
+   | Refresh             | Select when the variable should update options:<ul><li>**On dashboard load** - Queries the data source every time the dashboard loads. This slows down dashboard loading, because the variable query needs to be completed before dashboard can be initialized.</li><li>**On time range change** - Queries the data source every time the dashboard loads and when the dashboard time range changes. Use this option if your variable options query contains a time range filter or is dependent on the dashboard time range.</li></ul> |
+   | Use static options  | (Optional) Toggle on the switch to add custom options in addition to the query results:<ul><li>Make entries in the **Value** and **Display text** fields.</li><li>Click **+ Add new option** to add another static option.</li></ul> Repeat these steps as many times as needed.                                                                                                                                                                                                                                                        |
+   | Multi-value         | Enables multiple values to be selected at the same time. For more information, refer to [Selection Options](#configure-variable-selection-options).                                                                                                                                                                                                                                                                                                                                                                                     |
+   | Allow custom values | Enables users to add custom values to the list. For more information, refer to [Selection Options](#configure-variable-selection-options).                                                                                                                                                                                                                                                                                                                                                                                              |
+   | Include All option  | Enables an option to include all variables. Enter a value in the **Custom all value** field to set your own "all" option.                                                                                                                                                                                                                                                                                                                                                                                                               |
 
-1. (Optional) In the **Regex** field, type a regular expression to filter or capture specific parts of the names returned by your data source query. To see examples, refer to [Filter variables with a regular expression](#filter-variables-with-regex).
-1. Under **Apply regex to**, select **Variable value** or **Display text** to choose where the regex pattern is applied. The default is **Variable value**.
-1. In the **Sort** drop-down list, select the sort order for values to be displayed in the dropdown list. The default option, **Disabled**, means that the order of options returned by your data source query is used.
-1. Under **Refresh**, select when the variable should update options:
-   - **On dashboard load** - Queries the data source every time the dashboard loads. This slows down dashboard loading, because the variable query needs to be completed before dashboard can be initialized.
-   - **On time range change** - Queries the data source every time the dashboard loads and when the dashboard time range changes. Use this option if your variable options query contains a time range filter or is dependent on the dashboard time range.
-
-1. (Optional) In the **Static options** section of the page, toggle on the **Use static options** switch to add custom options in addition to the query results:
-   - Make entries in the **Value** and **Display text** fields.
-   - Click **+ Add new option** to add another static option.
-   - Repeat these steps as many times as needed.
-
-1. (Optional) Configure the settings in the [Selection Options](#configure-variable-selection-options) section:
-   - **Multi-value** - Enables multiple values to be selected at the same time.
-   - **Allow custom values** - Enables users to add custom values to the list.
-   - **Include All option** - Enables an option to include all variables. Enter a value in the **Custom all value** field to set your own "all" option.
-
+1. Click **Run query** to test the variable.
 1. In the **Preview of values** section, Grafana displays a list of the current variable values. Review them to ensure they match what you expect.
 1. Click **Save** in the top-right corner.
 1. Enter an optional description of your changes and click **Save**.
-1. Click **Back to dashboard** and then **Exit edit**.
+1. Click **Back to list** to add or edit other variables, or **Back to dashboard** and then **Exit edit**.
+
+### Query type
+
+The query field varies according to your data source.
+Some data sources have custom query editors.
+
+Each data source defines how the variable values are extracted.
+The typical implementation uses every string value returned from the data source response as a variable value.
+Make sure to double-check the documentation for the data source.
+
+Some data sources let you provide custom "display names" for the values.
+For instance, the PostgreSQL, MySQL, and Microsoft SQL Server plugins handle this by looking for fields named `__text` and `__value` in the result.
+Other data sources may look for `text` and `value` or use a different approach.
+Always remember to double-check the documentation for the data source.
+
+If you need more room in a single input field query editor, then hover your cursor over the lines in the lower right corner of the field and drag downward to expand.
 
 ## Add a custom variable
 
-Use a _custom_ variable for a value that does not change, such as a number or a string.
+Use a _custom_ variable for a value that doesn't change, such as a number or a string.
 
-For example, if you have server names or region names that never change, then you might want to create them as custom variables rather than query variables. Because they do not change, you might use them in [chained variables](#chained-variables) rather than other query variables. That would reduce the number of queries Grafana must send when chained variables are updated.
+For example, if you have server names or region names that never change, then you might want to create them as custom variables rather than query variables. Because they don't change, you might use them in [chained variables](#chained-variables) rather than other query variables. That would reduce the number of queries Grafana must send when chained variables are updated.
 
-1. [Enter general options](#enter-general-options).
-1. Under the **Custom options** section of the page, select one of the following:
-   - **CSV** - Enter a flat list of values for the variable in a comma-separated list. You can include numbers, strings, or key/value pairs separated by a space and a colon. For example, `key1 : value1,key2 : value2`.
-   - **JSON** - Provide a JSON array of objects where each object can have any number of properties that can be referenced. For more information refer, to [Configure multi-property variables](#configure-multi-property-variables).
+1. [Enter general options](#enter-general-options-for-any-variable).
+1. Configure the following options:
 
-1. (Optional) Configure the settings in the [Selection Options](#configure-variable-selection-options) section:
-   - **Multi-value** - Enables multiple values to be selected at the same time.
-   - **Allow custom values** - Enables users to add custom values to the list. Only applies to CSV custom values.
-   - **Include All option** - Enables an option to include all variables.
+   | Option              | Description                                                                                                                                                                                                           |
+   | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | CSV                 | Enter a flat list of values for the variable in a comma-separated list. You can include numbers, strings, or key/value pairs separated by a space and a colon. For example, `key1 : value1,key2 : value2`.            |
+   | JSON                | Provide a JSON array of objects where each object can have any number of properties that can be referenced. For more information refer, to [Configure multi-property variables](#configure-multi-property-variables). |
+   | Multi-value         | Enables multiple values to be selected at the same time. For more information, refer to [Selection Options](#configure-variable-selection-options).                                                                   |
+   | Allow custom values | Enables users to add custom values to the list. Only applies to CSV custom values. For more information, refer to [Selection Options](#configure-variable-selection-options).                                         |
+   | Include All option  | Enables an option to include all variables. For more information, refer to [Selection Options](#configure-variable-selection-options).                                                                                |
 
+1. Click **Run query** to test the variable.
 1. In the **Preview of values** section, Grafana displays a list of the current variable values. If you've entered a JSON array, the preview is a table that includes all the value properties. Review them to ensure they match what you expect.
 1. Click **Save** in the top-right corner.
 1. Enter an optional description of your changes and click **Save**.
-1. Click **Back to dashboard** and then **Exit edit**.
+1. Click **Back to list** to add or edit other variables, or **Back to dashboard** and then **Exit edit**.
 
 ## Add a text box variable
 
@@ -243,14 +207,14 @@ _Text box_ variables display a free text input field with an optional default va
 
 For more information about cardinality, refer to [What are cardinality spikes and why do they matter?](https://grafana.com/blog/2022/02/15/what-are-cardinality-spikes-and-why-do-they-matter/)
 
-1. [Enter general options](#enter-general-options).
+1. [Enter general options](#enter-general-options-for-any-variable).
 1. (Optional) Under the **Text options** section of the page, in the **Default value** field, enter the default value for the variable.
 
    If you do not enter anything in this field, then Grafana displays an empty text box for users to type text into.
 
 1. Click **Save** in the top-right corner.
 1. Enter an optional description of your changes and click **Save**.
-1. Click **Back to dashboard** and then **Exit edit**.
+1. Click **Back to list** to add or edit other variables, or **Back to dashboard** and then **Exit edit**.
 
 ## Add a constant variable
 
@@ -260,33 +224,35 @@ Constant variables are _not_ flexible. Each constant variable only holds one val
 
 Constant variables are useful when you have complex values that you need to include in queries but don't want to retype in every query. For example, if you had a server path called `i-0b6a61efe2ab843gg`, then you could replace it with a variable called `$path_gg`.
 
-1. [Enter general options](#enter-general-options).
+1. [Enter general options](#enter-general-options-for-any-variable).
 1. Under the **Constant options** section of the page, in the **Value** field, enter the variable value.
 
-   You can enter letters, numbers, and symbols. You can even use wildcards if you use [raw format](ref:raw-format).
+   You can enter letters, numbers, and symbols. You can even use wildcards if you use [raw format](https://grafana.com/docs/grafana/<GRAFANA_VERSION>/visualizations/dashboards/variables/variable-syntax/#raw).
 
 1. Click **Save** in the top-right corner.
 1. Enter an optional description of your changes and click **Save**.
-1. Click **Back to dashboard** and then **Exit edit**.
+1. Click **Back to list** to add or edit other variables, or **Back to dashboard** and then **Exit edit**.
 
 ## Add a data source variable
 
 _Data source_ variables enable you to quickly change the data source for an entire dashboard. They are useful if you have multiple instances of a data source, perhaps in different environments.
 
-1. [Enter general options](#enter-general-options).
-1. Under the **Data source options** section of the page, in the **Type** drop-down list, select the target data source for the variable.
-1. (Optional) In **Instance name filter**, enter a regular expression filter for which data source instances to choose from in the variable value drop-down list.
+1. [Enter general options](#enter-general-options-for-any-variable).
+1. Configure the following options:
 
-   Leave this field empty to display all instances.
+   | Option               | Description                                                                                                                                                                        |
+   | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Type                 | Select the target data source for the variable.                                                                                                                                    |
+   | Instance name filter | (Optional) Enter a regular expression filter for which data source instances to choose from in the variable value drop-down list. Leave this field empty to display all instances. |
+   | Multi-value          | Enables multiple values to be selected at the same time. For more information, refer to [Selection Options](#configure-variable-selection-options).                                |
+   | Allow custom values  | Enables users to add custom values to the list. For more information, refer to [Selection Options](#configure-variable-selection-options).                                         |
+   | Include All option   | Enables an option to include all variables. For more information, refer to [Selection Options](#configure-variable-selection-options).                                             |
 
-1. (Optional) Configure the settings in the [Selection Options](#configure-variable-selection-options) section:
-   - **Multi-value** - Enables multiple values to be selected at the same time.
-   - **Include All option** - Enables an option to include all variables.
-
+1. Click **Run query** to test the variable.
 1. In the **Preview of values** section, Grafana displays a list of the current variable values. Review them to ensure they match what you expect.
 1. Click **Save** in the top-right corner.
 1. Enter an optional description of your changes and click **Save**.
-1. Click **Back to dashboard** and then **Exit edit**.
+1. Click **Back to list** to add or edit other variables, or **Back to dashboard** and then **Exit edit**.
 
 ## Add an interval variable
 
@@ -294,21 +260,21 @@ Use an _interval_ variable to represents time spans such as `1m`,`1h`, `1d`. You
 
 You can use an interval variable as a parameter to group by time (for InfluxDB), date histogram interval (for Elasticsearch), or as a summarize function parameter (for Graphite).
 
-1. [Enter general options](#enter-general-options).
-1. Under the **Interval options** section, in the **Values** field, enter the time range intervals that you want to appear in the variable drop-down list.
+1. [Enter general options](#enter-general-options-for-any-variable).
+1. Configure the following options:
 
-   The following time units are supported: `s (seconds)`, `m (minutes)`, `h (hours)`, `d (days)`, `w (weeks)`, `M (months)`, and `y (years)`. You can also accept or edit the default values: `1m,10m,30m,1h,6h,12h,1d,7d,14d,30d`.
+   | Option       | Description                                                                                                                                                                                                                                                                                                                                                             |
+   | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Values       | Enter the time range intervals that you want to appear in the variable drop-down list. The following time units are supported: `s (seconds)`, `m (minutes)`, `h (hours)`, `d (days)`, `w (weeks)`, `M (months)`, and `y (years)`. You can also accept or edit the default values: `1m,10m,30m,1h,6h,12h,1d,7d,14d,30d`.                                                 |
+   | Auto option  | (Optional) Select on the checkbox if you want to add the `auto` option to the list. This option allows you to specify how many times the current time range should be divided to calculate the current `auto` time span.                                                                                                                                                |
+   | Step count   | Select the number of times the current time range is divided to calculate the value, similar to the **Max data points** query option. For example, if the current visible time range is 30 minutes, then the `auto` interval groups the data into 30 one-minute increments. The default value is 30 steps. Only displayed when you select the **Auto option** checkbox. |
+   | Min interval | The minimum threshold below which the step count intervals does not divide the time. To continue the 30 minute example, if the minimum interval is set to 2m, then Grafana would group the data into 15 two-minute increments. Only displayed when you select the **Auto option** checkbox.                                                                             |
 
-1. (Optional) Select on the **Auto option** checkbox if you want to add the `auto` option to the list.
-
-   This option allows you to specify how many times the current time range should be divided to calculate the current `auto` time span. If you turn it on, then two more options appear:
-   - **Step count** - Select the number of times the current time range is divided to calculate the value, similar to the **Max data points** query option. For example, if the current visible time range is 30 minutes, then the `auto` interval groups the data into 30 one-minute increments. The default value is 30 steps.
-   - **Min interval** - The minimum threshold below which the step count intervals does not divide the time. To continue the 30 minute example, if the minimum interval is set to 2m, then Grafana would group the data into 15 two-minute increments.
-
+1. Click **Run query** to test the variable.
 1. In the **Preview of values** section, Grafana displays a list of the current variable values. Review them to ensure they match what you expect.
 1. Click **Save** in the top-right corner.
 1. Enter an optional description of your changes and click **Save**.
-1. Click **Back to dashboard** and then **Exit edit**.
+1. Click **Back to list** to add or edit other variables, or **Back to dashboard** and then **Exit edit**.
 
 ### Interval variable examples
 
@@ -358,18 +324,18 @@ The following data sources support filters:
 
 To create a filter, follow these steps:
 
-1. [Enter general options](#enter-general-options).
+1. [Enter general options](#enter-general-options-for-any-variable).
 1. Under the **Filter options** section of the page, select a target data source in the **Data source** drop-down list.
 
    You can also click **Open advanced data source picker** to see more options, including adding a data source (Admins only).
-   For more information about data sources, refer to [Add a data source](ref:add-a-data-source).
+   For more information about data sources, refer to [Add a data source](https://grafana.com/docs/grafana/<GRAFANA_VERSION>/datasources/#add-a-data-source).
 
 1. (Optional) To provide the filter dimensions as comma-separated values (CSV), toggle the **Use static key dimensions** switch on, and then enter the values in the space provided.
 1. Click **Save** in the top-right corner.
 1. Enter an optional description of your changes and click **Save**.
 1. Click **Back to dashboard** and then **Exit edit**.
 
-Now you can [filter data on the dashboard](ref:filter-dashboard).
+Now you can [filter data on the dashboard](https://grafana.com/docs/grafana/<GRAFANA_VERSION>/dashboards/use-dashboards/#filter-dashboard-data).
 
 {{< admonition type="tip" >}}
 You can use data links to link back to the dashboard you are currently on. This enables "panel-to-panel filtering," where clicking a data point in one panel updates the dashboard variables and filters the rest of the dashboard.
@@ -414,7 +380,7 @@ To use filters on data from an unsupported data source, follow these steps:
 1. Configure any other needed options for the panel.
 1. Click **Save** in the top-right corner.
 1. Enter an optional description of your changes and click **Save**.
-1. Click **Back to dashboard** and then **Exit edit**.
+1. Click **Back to list** to add or edit other variables, or **Back to dashboard** and then **Exit edit**.
 
 Now you can filter the data from the source panel by way of the Dashboard data source.
 Add as many panels as you need.
@@ -454,21 +420,17 @@ _Switch_ variables display a switch with two configurable values representing en
 - Switch between different visualization modes
 - Control boolean parameters in your data sources
 
-1. [Enter general options](#enter-general-options).
-1. Under the **Switch options** section of the page, configure the switch values:
+1. [Enter general options](#enter-general-options-for-any-variable).
+1. Configure the following options:
 
-   In the **Value pair type** drop-down list, select one of the following predefined options or choose **Custom** to define your own values:
-   - **True / False** - Uses boolean values `true` and `false`
-   - **1 / 0** - Uses numeric values `1` and `0`
-   - **Yes / No** - Uses string values `yes` and `no`
-   - **Custom** - Allows you to define custom values for both enabled and disabled states
-
-1. If you selected **Custom** in the previous step, configure the custom values:
-   - **Enabled value** - Enter the value that represents the enabled state (for example, "on").
-   - **Disabled value** - Enter the value that represents the disabled state (for example, "off").
+   | Option          | Description                                                                                                                                                                                                                                                                                                                              |
+   | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Value pair type | Select one of the following predefined options:<ul><li>**True / False** - Uses boolean values `true` and `false`.</li><li>**1 / 0** - Uses numeric values `1` and `0`.</li><li>**Yes / No** - Uses string values `yes` and `no`.</li><li>**Custom** - Allows you to define custom values for both enabled and disabled states.</li></ul> |
+   | Enabled value   | If you selected **Custom**, configure the custom values. Enter the value that represents the enabled state (for example, "on").                                                                                                                                                                                                          |
+   | Disabled value  | If you selected **Custom**, enter the value that represents the disabled state (for example, "off").                                                                                                                                                                                                                                     |
 
 1. Click **Save dashboard**.
-1. Click **Back to dashboard** and **Exit edit**.
+1. Click **Back to list** to add or edit other variables, or **Back to dashboard** and then **Exit edit**.
 
 ### Switch variable examples
 
@@ -493,16 +455,16 @@ You can also use switch variables in panel titles and other dashboard elements:
 <!-- vale Grafana.Spelling = YES -->
 <!-- vale Grafana.WordList = YES -->
 
-## Configure variable selection options
+## Variable selection options {#configure-variable-selection-options}
 
-**Selection Options** are a feature you can use to manage variable option selections. All selection options are optional, and they are off by default.
+**Selection Options** are a feature you can use to manage variable option selections for query and custom variables. All selection options are optional, and they are off by default.
 
 ### Multi-value variables
 
-Interpolating a variable with multiple values selected is tricky as it is not straight forward how to format the multiple values into a string that is valid in the given context where the variable is used. Grafana tries to solve this by allowing each data source plugin to inform the templating interpolation engine what format to use for multiple values.
+Interpolating a variable with multiple values selected is tricky as it's not straight forward how to format the multiple values into a string that's valid in the given context where the variable is used. Grafana tries to solve this by allowing each data source plugin to inform the templating interpolation engine what format to use for multiple values.
 
 {{< admonition type="note" >}}
-The **Custom all value** option on the variable must be blank for Grafana to format all values into a single string. If it is left blank, then Grafana concatenates (adds together) all the values in the query. Something like `value1,value2,value3`. If a custom `all` value is used, then instead the value is something like `*` or `all`.
+The **Custom all value** option on the variable must be blank for Grafana to format all values into a single string. If it's left blank, then Grafana concatenates (adds together) all the values in the query. Something like `value1,value2,value3`. If a custom `all` value is used, then instead the value is something like `*` or `all`.
 {{< /admonition >}}
 
 #### Multi-value variables with a Graphite data source
@@ -541,11 +503,11 @@ Automatic escaping and formatting can cause problems and it can be tricky to gra
 If you do not want Grafana to do this automatic regular expression escaping and formatting, then you must do one of the following:
 
 - Turn off the **Multi-value** or **Include All option** options.
-- Use the [raw variable format](ref:raw-variable-format).
+- Use the [raw variable format](https://grafana.com/docs/grafana/<GRAFANA_VERSION>/visualizations/dashboards/variables/variable-syntax/#raw).
 
 ### Include All option
 
-Grafana adds an `All` option to the variable dropdown list. If a user selects this option, then all variable options are selected.
+Grafana adds an `All` option to the variable drop-down list. If a user selects this option, then all variable options are selected.
 
 ### Custom all value
 
@@ -555,9 +517,9 @@ Enter regular expressions, globs, or Lucene syntax in the **Custom all value** f
 
 By default the `All` value includes all options in combined expression. This can become very long and can have performance problems. Sometimes it can be better to specify a custom all value, like a wildcard regular expression.
 
-In order to have custom regular expression, globs, or Lucene syntax in the **Custom all value** option, it is never escaped so you have to think about what is a valid value for your data source.
+In order to have custom regular expression, globs, or Lucene syntax in the **Custom all value** option, it's never escaped so you have to think about what's a valid value for your data source.
 
-## Configure multi-property variables
+## Multi-property variables
 
 If you have a multi-source dashboard that uses multiple variables for the same logical concept&mdash;for example, an environment identified as `dev` vs `development`&mdash;, you can set up a multi-property variable to let you reference all those values. Instead of creating and keeping multiple variables for the same logical concept in sync, you can map all of those identifiers to one variable and then reference any property you need in panels and queries.
 
@@ -591,7 +553,7 @@ This is how those values are displayed in a preview:
 
 Then you can use `${varName.someProperty}` syntax to reference any property in your dashboard panels or metrics:
 
-{{< figure src="/media/docs/grafana/dashboards/screenshot-multipropvar-used-12.4.png" max-width=750px" alt="Multi-property variable used in a text panel" >}}
+{{< figure src="/media/docs/grafana/dashboards/screenshot-multipropvar-used-12.4.png" max-width="750px" alt="Multi-property variable used in a text panel" >}}
 
 You can even deeply nest properties and still access them using familiar variable syntax. In the following example, each user has an address property with all the elements of an address nested within it:
 
@@ -675,7 +637,7 @@ Currently only supported for Prometheus and Loki data sources. This variable rep
 
 ### `$__rate_interval`
 
-Currently only supported for Prometheus data sources. The `$__rate_interval` variable is meant to be used in the rate function. Refer to [Prometheus query variables](ref:prometheus-query-variables) for details.
+Currently only supported for Prometheus data sources. The `$__rate_interval` variable is meant to be used in the rate function. Refer to [Prometheus query variables](https://grafana.com/docs/grafana/<GRAFANA_VERSION>/datasources/prometheus/template-variables/#use-**rate_interval) for details.
 
 ### `$__rate_interval_ms`
 
@@ -700,13 +662,19 @@ If the currently selected time zone is _Browser Time_, Grafana tries to determin
 
 ## Chained variables
 
-_Chained variables_, also called _linked variables_ or _nested variables_, are query variables with one or more other variables in their variable query. This section explains how chained variables work and provides links to example dashboards that use chained variables.
+_Chained variables_, also called _linked variables_ or _nested variables_, are query variables with one or more other variables in their variable query.
 
-Chained variable queries are different for every data source, but the premise is the same for all. You can use chained variable queries in any data source that allows them.
+Chained variables create dependent relationships where the options available in one variable depend on the selections made in another.
+This pattern enables cascading filters that help users drill down through hierarchical data structures.
 
-Extremely complex linked templated dashboards are possible, 5 or 10 levels deep. Technically, there is no limit to how deep or complex you can go, but the more links you have, the greater the query load.
+Cascading filter patterns are common in multi-tier filtering scenarios such as region > cluster > namespace > pod.
+Each level narrows the available options based on the previous selection, creating an intuitive navigation experience through your infrastructure or data hierarchy.
+
+Technically, there is no limit to how many many variables you can chain together, but the more links you have, the greater the query load.
 
 ### Grafana Play dashboard examples
+
+<!-- If you update or replace the Play dashboards linked in this section, you must also update the text examples to match them -->
 
 The following Grafana Play dashboards contain fairly simple chained variables, only two layers deep. To view the variables and their settings, click **Edit**
 and then **Settings**; then go to the **Variables** tab. Both examples are expanded in the following section.
@@ -714,19 +682,13 @@ and then **Settings**; then go to the **Variables** tab. Both examples are expan
 - [Graphite Templated Nested](https://play.grafana.org/d/000000056/graphite-templated-nested?orgId=1&var-app=country&var-server=All&var-interval=1h)
 - [InfluxDB Templated](https://play.grafana.org/d/e7bad3ef-db0c-4bbd-8245-b85c0b2ca2b9/influx-2-73a-hourly-electric-grid-monitor-for-us?orgId=1&refresh=1m)
 
-### Examples explained
+While the examples are data source-specific, the concepts can be applied broadly.
 
-Variables are useful to reuse dashboards and dynamically change what is shown in dashboards. Chained variables are especially useful to filter what you see.
-
-Create parent/child relationship in a variable, sort of a tree structure where you can select different levels of filters.
-
-The following sections explain the linked examples in the dashboards above in depth and builds on them. While the examples are data source-specific, the concepts can be applied broadly.
-
-#### Graphite example
+#### Graphite example explained
 
 In this example, there are several applications. Each application has a different subset of servers. It is based on the [Graphite Templated Nested](https://play.grafana.org/d/000000056/graphite-templated-nested?orgId=1&var-app=country&var-server=All&var-interval=1h).
 
-Now, you could make separate variables for each metric source, but then you have to know which server goes with which app. A better solution is to use one variable to filter another. In this example, when the user changes the value of the `app` variable, it changes the dropdown options returned by the `server` variable. Both variables use the **Multi-value** option and **Include all option**, enabling users to select some or all options presented at any time.
+Now, you could make separate variables for each metric source, but then you have to know which server goes with which app. A better solution is to use one variable to filter another. In this example, when the user changes the value of the `app` variable, it changes the drop-down options returned by the `server` variable. Both variables use the **Multi-value** option and **Include all option**, enabling users to select some or all options presented at any time.
 
 ##### `app` variable
 
@@ -784,7 +746,7 @@ apps.{backend.backend_02,backend_03}.cpu.*
 apps.fakesite.web_server_01.cpu.*
 ```
 
-#### InfluxDB example
+#### InfluxDB example explained
 
 In this example, you have several data centers. Each data center has a different subset of hosts. It is based on the [InfluxDB Templated](https://play.grafana.org/d/e7bad3ef-db0c-4bbd-8245-b85c0b2ca2b9/influx-2-73a-hourly-electric-grid-monitor-for-us?orgId=1&refresh=1m) dashboard.
 
@@ -846,7 +808,7 @@ SHOW TAG VALUES WITH KEY = "cpu" WHERE "datacenter" =~ /^Africa/ AND "host" =~ /
 SHOW TAG VALUES WITH KEY = "cpu" WHERE "datacenter" =~ /^Europe/ AND "host" =~ /^server3+server4/
 ```
 
-### Best practices and tips
+### Best practices for chained variables
 
 The following practices make your dashboards and variables easier to use.
 
@@ -860,9 +822,9 @@ The following practices make your dashboards and variables easier to use.
 
 You can change the orders of variables in the dashboard variable list by clicking the up and down arrows on the right side of each entry. Grafana lists variable dropdowns left to right according to this list, with the variable at the top on the far left.
 
-- List variables that do not have dependencies at the top, before their child variables.
-- Each variable should follow the one it is dependent on.
-- Remember there is no indication in the UI of which variables have dependency relationships. List the variables in a logical order to make it easy on other users (and yourself).
+- List variables that don't have dependencies at the top, before their child variables.
+- Each variable should follow the one it's dependent on.
+- Remember there is no indication in the UI of which variables have dependency relationships. List the variables in a logical order to make it easier for others to use.
 
 #### Complexity consideration
 
@@ -873,8 +835,6 @@ For example, if you have a series of four linked variables (country, region, ser
 <!-- vale Grafana.WordList = NO -->
 
 ## Filter variables with regular expressions {#filter-variables-with-regex}
-
-<!-- vale Grafana.WordList = NO -->
 
 Using the **Regex** query option, you filter the list of options returned by the variable query or modify the options returned.
 
