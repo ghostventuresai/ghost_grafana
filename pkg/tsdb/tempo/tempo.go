@@ -24,6 +24,7 @@ import (
 	"github.com/grafana/grafana-plugin-sdk-go/backend/log"
 	"github.com/grafana/grafana-plugin-sdk-go/backend/resource/httpadapter"
 	"github.com/grafana/grafana/pkg/tsdb/tempo/kinds/dataquery"
+	schemas "github.com/grafana/schemads"
 	"github.com/grafana/tempo/pkg/tempopb"
 )
 
@@ -52,11 +53,20 @@ func ProvideService(httpClientProvider *httpclient.Provider, tracer trace.Tracer
 		tracer: tracer,
 	}
 
-	// Set up resource routes using httpadapter
+	// Set up resource routes using httpadapter, then wrap with schemads for dsabstraction (Grafana SQL metadata).
 	mux := http.NewServeMux()
 	mux.HandleFunc("/tags", s.handleTags)
 	mux.HandleFunc("/tag-values", s.handleTagValues)
-	s.resourceHandler = httpadapter.New(mux)
+	muxHandler := httpadapter.New(mux)
+	schemaProvider := newTempoSchemaProvider(s, s.logger)
+	s.resourceHandler = schemas.NewSchemaDatasource(
+		schemaProvider,
+		schemaProvider,
+		schemaProvider,
+		nil,
+		schemaProvider,
+		muxHandler,
+	)
 
 	return s
 }
@@ -97,6 +107,8 @@ func (s *Service) QueryData(ctx context.Context, req *backend.QueryDataRequest) 
 	ctxLogger := s.logger.FromContext(ctx)
 	ctxLogger.Debug("Processing queries", "queryLength", len(req.Queries), "function", logEntrypoint())
 
+	req, sqlErrs := s.normalizeGrafanaSQLRequest(ctx, req)
+
 	// create response struct
 	response := backend.NewQueryDataResponse()
 
@@ -135,6 +147,18 @@ func (s *Service) QueryData(ctx context.Context, req *backend.QueryDataRequest) 
 			response.Responses[q.RefID] = *res
 		} else {
 			ctxLogger.Debug("Query resulted in empty response", "counter", i, "function", logEntrypoint())
+		}
+	}
+
+	if len(sqlErrs) > 0 {
+		if response.Responses == nil {
+			response.Responses = make(map[string]backend.DataResponse, len(sqlErrs))
+		}
+		for refID, e := range sqlErrs {
+			response.Responses[refID] = backend.DataResponse{
+				Error:       e,
+				ErrorSource: backend.ErrorSourceDownstream,
+			}
 		}
 	}
 
