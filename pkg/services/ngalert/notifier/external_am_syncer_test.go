@@ -98,15 +98,17 @@ func buildSyncTestMOA(
 		v = validator[0]
 	}
 
-	moa, err := NewMultiOrgAlertmanager(
-		&setting.Cfg{
-			DataPath: t.TempDir(),
-			UnifiedAlerting: setting.UnifiedAlertingSettings{
-				AlertmanagerConfigPollInterval: 3 * time.Minute,
-				DefaultConfiguration:           setting.GetAlertmanagerDefaultConfiguration(),
-				ExternalAlertmanagerUID:        operatorUID,
-			},
+	cfg := &setting.Cfg{
+		DataPath: t.TempDir(),
+		UnifiedAlerting: setting.UnifiedAlertingSettings{
+			AlertmanagerConfigPollInterval: 3 * time.Minute,
+			DefaultConfiguration:           setting.GetAlertmanagerDefaultConfiguration(),
+			ExternalAlertmanagerUID:        operatorUID,
 		},
+	}
+	syncer := NewExternalAMSyncer(adminCfgStore, dsService, httpclient.NewProvider(), v, cfg, m.GetMultiOrgAlertmanagerMetrics(), log.New("test.external_am_sync"), nil, nil)
+	moa, err := NewMultiOrgAlertmanager(
+		cfg,
 		cs,
 		NewFakeOrgStore(t, orgIDs),
 		kvStore,
@@ -121,10 +123,7 @@ func buildSyncTestMOA(
 		featuremgmt.WithFeatures(),
 		nil,
 		false,
-		adminCfgStore,
-		dsService,
-		httpclient.NewProvider(),
-		v,
+		syncer,
 	)
 	require.NoError(t, err)
 
@@ -488,6 +487,60 @@ func TestSyncExternalAMs_IdentifierMismatchClassifiedOnMetric(t *testing.T) {
 	assert.Equal(t, float64(1), testutil.ToFloat64(moa.metrics.ExternalAMConfigSyncFailures.WithLabelValues("1", "identifier_mismatch")))
 	// Generic save reason should NOT be incremented.
 	assert.Equal(t, float64(0), testutil.ToFloat64(moa.metrics.ExternalAMConfigSyncFailures.WithLabelValues("1", "save")))
+}
+
+func TestSyncExternalAMs_NoUpstreamConfigClassifiedOnMetric(t *testing.T) {
+	// Mimir responds with an empty alertmanager_config field. The syncer
+	// short-circuits in fetchExtraConfig with ReasonNoUpstreamConfig instead
+	// of letting the conversion path surface a generic "SaveFailed".
+	mimirSrv := startMimirServer(t, "")
+
+	ds := makeMimirDS("mimir-uid", 1, mimirSrv.URL)
+	dsSvc := &dsfakes.FakeDataSourceService{DataSources: []*datasources.DataSource{ds}}
+
+	adminCfg := &mockAdminConfigStore{}
+	adminCfg.On("GetAdminConfiguration", int64(1)).Return(&ngmodels.AdminConfiguration{OrgID: 1, ExternalAlertmanagerUID: ptrTo("mimir-uid")}, nil)
+
+	moa, cs := buildSyncTestMOA(t, adminCfg, dsSvc, true, "", []int64{1})
+	rowsBefore := len(cs.historicConfigs[1])
+
+	moa.SyncAlertmanagersForOrgs(context.Background(), []int64{1})
+
+	// No new history row — the syncer didn't attempt to persist anything.
+	assert.Equal(t, rowsBefore, len(cs.historicConfigs[1]), "empty upstream config must not write history")
+
+	// Failure metric tagged with the dedicated reason so operators can alert
+	// on a degenerate-but-valid upstream state distinctly from real save errors.
+	assert.Equal(t, float64(1), testutil.ToFloat64(moa.metrics.ExternalAMConfigSyncFailures.WithLabelValues("1", "no_upstream_config")))
+	// Generic save reason should NOT be incremented.
+	assert.Equal(t, float64(0), testutil.ToFloat64(moa.metrics.ExternalAMConfigSyncFailures.WithLabelValues("1", "save")))
+}
+
+func TestSyncExternalAMs_Mimir404ClassifiedAsNoUpstreamConfig(t *testing.T) {
+	// Real Mimir returns HTTP 404 (not 200/empty) when no alertmanager_config
+	// has ever been stored for the tenant. fetchMimirConfig translates 404 to
+	// an empty config so the syncer classifies this as no_upstream_config —
+	// not mimir_fetch — matching the design intent that "nothing to import"
+	// is a distinct, non-failure outcome from a real fetch error.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "alertmanager storage object not found", http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	ds := makeMimirDS("mimir-uid", 1, srv.URL)
+	dsSvc := &dsfakes.FakeDataSourceService{DataSources: []*datasources.DataSource{ds}}
+
+	adminCfg := &mockAdminConfigStore{}
+	adminCfg.On("GetAdminConfiguration", int64(1)).Return(&ngmodels.AdminConfiguration{OrgID: 1, ExternalAlertmanagerUID: ptrTo("mimir-uid")}, nil)
+
+	moa, cs := buildSyncTestMOA(t, adminCfg, dsSvc, true, "", []int64{1})
+	rowsBefore := len(cs.historicConfigs[1])
+
+	moa.SyncAlertmanagersForOrgs(context.Background(), []int64{1})
+
+	assert.Equal(t, rowsBefore, len(cs.historicConfigs[1]), "404 upstream must not write history")
+	assert.Equal(t, float64(1), testutil.ToFloat64(moa.metrics.ExternalAMConfigSyncFailures.WithLabelValues("1", "no_upstream_config")))
+	assert.Equal(t, float64(0), testutil.ToFloat64(moa.metrics.ExternalAMConfigSyncFailures.WithLabelValues("1", "mimir_fetch")))
 }
 
 // rejectingValidator is a DataSourceRequestValidator that always errors.

@@ -15,8 +15,16 @@ import (
 
 	"github.com/open-feature/go-sdk/openfeature"
 
+	"github.com/grafana/grafana-app-sdk/resource"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
+
+	alertingnotifv0alpha1 "github.com/grafana/grafana/apps/alerting/notifications/pkg/apis/alertingnotifications/v0alpha1"
+	"github.com/grafana/grafana/pkg/apimachinery/identity"
 	"github.com/grafana/grafana/pkg/infra/httpclient"
 	"github.com/grafana/grafana/pkg/infra/log"
+	"github.com/grafana/grafana/pkg/services/apiserver/endpoints/request"
 	"github.com/grafana/grafana/pkg/services/datasources"
 	"github.com/grafana/grafana/pkg/services/featuremgmt"
 	"github.com/grafana/grafana/pkg/services/ngalert/metrics"
@@ -26,21 +34,128 @@ import (
 	"github.com/grafana/grafana/pkg/setting"
 )
 
+// AdminConfig is singleton-per-org. Per-org namespacing means each org
+// has exactly one resource at this fixed name.
+const configSingletonName = "default"
+
+// externalSyncOrigin aliases the codegen-emitted enum for the auxiliary
+// origin field on AdminConfig.status.externalAlertmanagerSync. The
+// generated name is unwieldy in expressions; the alias keeps call sites
+// readable without obscuring the underlying type.
+type externalSyncOrigin = alertingnotifv0alpha1.AdminConfigV0alpha1StatusExternalAlertmanagerSyncOrigin
+
+const (
+	originAPI = alertingnotifv0alpha1.AdminConfigV0alpha1StatusExternalAlertmanagerSyncOriginApi
+	originIni = alertingnotifv0alpha1.AdminConfigV0alpha1StatusExternalAlertmanagerSyncOriginIni
+)
+
 // mimirConfigResponse is the Mimir/Cortex alertmanager configuration API response.
 type mimirConfigResponse struct {
 	AlertmanagerConfig string            `yaml:"alertmanager_config" json:"alertmanager_config"`
 	TemplateFiles      map[string]string `yaml:"template_files" json:"template_files"`
 }
 
-// External AM sync failure reasons used as the `reason` label on
-// ExternalAMConfigSyncFailures.
+// conditionTypeExternalAlertmanagerSynced is feature-qualified (not bare
+// "Synced") so future feature condition types can coexist on the same
+// status.conditions[] without collision.
+const conditionTypeExternalAlertmanagerSynced = "ExternalAlertmanagerSynced"
+
+// conditionReasonSyncSucceeded is the success-branch reason. Failure
+// reasons come from SyncReason.ConditionReason().
+const conditionReasonSyncSucceeded = "SyncSucceeded"
+
+// SyncReason categorises a sync failure. snake_case constant → Prometheus
+// `reason` label (ExternalAMConfigSyncFailures); PascalCase via
+// ConditionReason() → k8s Condition reason. Single source of truth: wrap
+// errors in *SyncError, extract via reasonOf.
+type SyncReason string
+
 const (
-	syncReasonDatasourceLookup   = "datasource_lookup"
-	syncReasonMimirFetch         = "mimir_fetch"
-	syncReasonValidate           = "validate"
-	syncReasonSave               = "save"
-	syncReasonIdentifierMismatch = "identifier_mismatch"
+	ReasonDatasourceLookup   SyncReason = "datasource_lookup"
+	ReasonMimirFetch         SyncReason = "mimir_fetch"
+	ReasonValidate           SyncReason = "validate"
+	ReasonSave               SyncReason = "save"
+	ReasonIdentifierMismatch SyncReason = "identifier_mismatch"
+	// ReasonNoUpstreamConfig: Mimir returned an empty alertmanager_config.
+	// Distinct from ReasonSave — nothing was attempted to persist.
+	ReasonNoUpstreamConfig SyncReason = "no_upstream_config"
+	// ReasonUnclassified is the safety net for errors not tagged with
+	// *SyncError. Keeps Prometheus label cardinality bounded.
+	ReasonUnclassified SyncReason = "unclassified"
 )
+
+// errNoUpstreamConfig is returned by fetchMimirConfig when the upstream has no
+// alertmanager configuration to import — whether Mimir responds with 404 (no
+// record ever stored for the tenant) or 200 with an empty alertmanager_config
+// field. fetchExtraConfig translates the sentinel into a SyncError tagged
+// ReasonNoUpstreamConfig so both shapes share one classification path.
+var errNoUpstreamConfig = errors.New("upstream Mimir has no alertmanager configuration to import")
+
+func (r SyncReason) Label() string { return string(r) }
+
+func (r SyncReason) ConditionReason() string {
+	switch r {
+	case ReasonDatasourceLookup:
+		return "DatasourceLookupFailed"
+	case ReasonMimirFetch:
+		return "MimirFetchFailed"
+	case ReasonValidate:
+		return "ValidationFailed"
+	case ReasonSave:
+		return "SaveFailed"
+	case ReasonIdentifierMismatch:
+		return "IdentifierMismatch"
+	case ReasonNoUpstreamConfig:
+		return "NoUpstreamConfig"
+	default:
+		return "SyncFailed"
+	}
+}
+
+// SyncError tags an error with a SyncReason so callers can classify via
+// errors.As without parsing messages.
+type SyncError struct {
+	Reason SyncReason
+	Cause  error
+}
+
+func (e *SyncError) Error() string {
+	if e.Cause == nil {
+		return string(e.Reason)
+	}
+	return e.Cause.Error()
+}
+
+func (e *SyncError) Unwrap() error { return e.Cause }
+
+// reasonOf extracts the SyncReason via errors.As. Returns
+// ReasonUnclassified for un-tagged errors — keeps metric label cardinality
+// bounded.
+func reasonOf(err error) SyncReason {
+	var se *SyncError
+	if errors.As(err, &se) {
+		return se.Reason
+	}
+	return ReasonUnclassified
+}
+
+// ClassifySaveError tags an error returned by SaveAndApplyExtraConfiguration.
+// Called from MAM's save path. ErrAlertmanagerMultipleExtraConfigsUnsupported
+// is split out so operators can distinguish it via dashboards.
+func ClassifySaveError(err error) *SyncError {
+	if err == nil {
+		return nil
+	}
+	// Already classified — return as-is so we don't double-wrap.
+	var existing *SyncError
+	if errors.As(err, &existing) {
+		return existing
+	}
+	if errors.Is(err, ErrAlertmanagerMultipleExtraConfigsUnsupported.Base) {
+		return &SyncError{Reason: ReasonIdentifierMismatch, Cause: err}
+	}
+	return &SyncError{Reason: ReasonSave, Cause: err}
+}
 
 // ExternalAMSyncer fetches the alertmanager configuration from an org's external
 // Mimir/Cortex datasource. It does not own persistence — callers (MultiOrgAlertmanager
@@ -63,10 +178,22 @@ type ExternalAMSyncer struct {
 
 	lastSyncHashMu sync.RWMutex
 	lastSyncHash   map[int64]uint64
+
+	// k8s client constructed lazily, NOT in NewExternalAMSyncer. Eager
+	// construction deadlocks during DI: eventualRestConfigProvider blocks on
+	// the apiserver being ready, which can't happen while we hold the main
+	// init goroutine. See resolveCfgClient.
+	clientGenerator resource.ClientGenerator
+	namespaceMapper request.NamespaceMapper
+
+	cfgClientOnce sync.Once
+	cfgClient     *alertingnotifv0alpha1.AdminConfigClient
 }
 
-// NewExternalAMSyncer constructs an ExternalAMSyncer. requestValidator may not be
-// nil; pass &validations.OSSDataSourceRequestValidator{} for the no-op default.
+// NewExternalAMSyncer constructs an ExternalAMSyncer. requestValidator may
+// not be nil — pass &validations.OSSDataSourceRequestValidator{} for the
+// no-op default. Nil clientGenerator/namespaceMapper (test paths) falls
+// back to the legacy admin_config store and skips status writes.
 func NewExternalAMSyncer(
 	adminConfigStore store.AdminConfigurationStore,
 	datasourceService datasources.DataSourceService,
@@ -75,6 +202,8 @@ func NewExternalAMSyncer(
 	settings *setting.Cfg,
 	m *metrics.MultiOrgAlertmanager,
 	logger log.Logger,
+	clientGenerator resource.ClientGenerator,
+	namespaceMapper request.NamespaceMapper,
 ) *ExternalAMSyncer {
 	return &ExternalAMSyncer{
 		adminConfigStore:   adminConfigStore,
@@ -85,7 +214,38 @@ func NewExternalAMSyncer(
 		metrics:            m,
 		logger:             logger,
 		lastSyncHash:       make(map[int64]uint64),
+		clientGenerator:    clientGenerator,
+		namespaceMapper:    namespaceMapper,
 	}
+}
+
+// resolveCfgClient lazily builds the AdminConfig client. Caches both
+// success and failure via sync.Once — apiserver-not-ready failure mode
+// doesn't get retried on every sync tick.
+func (s *ExternalAMSyncer) resolveCfgClient() *alertingnotifv0alpha1.AdminConfigClient {
+	if s.clientGenerator == nil {
+		return nil
+	}
+	s.cfgClientOnce.Do(func() {
+		c, err := alertingnotifv0alpha1.NewAdminConfigClientFromGenerator(s.clientGenerator)
+		if err != nil {
+			s.logger.Warn("Failed to construct admin Config client, falling back to legacy admin_config", "error", err)
+			return
+		}
+		s.cfgClient = c
+	})
+	return s.cfgClient
+}
+
+// orgServiceContext wraps ctx with a service identity scoped to the org's
+// namespace for in-process k8s calls. Returns (ctx, "") when namespaceMapper
+// is nil (test paths).
+func (s *ExternalAMSyncer) orgServiceContext(ctx context.Context, orgID int64) (context.Context, string) {
+	if s.namespaceMapper == nil {
+		return ctx, ""
+	}
+	ns := s.namespaceMapper(orgID)
+	return identity.WithServiceIdentityForSingleNamespaceContext(ctx, ns), ns
 }
 
 // FetchExtraConfig fetches the external Alertmanager configuration for the given
@@ -108,7 +268,7 @@ func (s *ExternalAMSyncer) FetchExtraConfig(ctx context.Context, orgID int64) (*
 		return nil, 0
 	}
 
-	uid, err := s.resolveExternalAMUIDForOrg(orgID)
+	uid, origin, err := s.resolveExternalAMUIDForOrg(ctx, orgID)
 	if err != nil {
 		s.logger.Warn("Failed to resolve external AM UID", "org_id", orgID, "error", err)
 		return nil, 0
@@ -120,22 +280,22 @@ func (s *ExternalAMSyncer) FetchExtraConfig(ctx context.Context, orgID int64) (*
 	orgIDStr := fmt.Sprintf("%d", orgID)
 	start := time.Now()
 
-	ec, newHash, reason, fetchErr := s.fetchExtraConfig(ctx, orgID, uid)
+	ec, newHash, fetchErr := s.fetchExtraConfig(ctx, orgID, uid)
 	if fetchErr != nil {
+		reason := reasonOf(fetchErr).Label()
 		s.logger.Warn("Failed to fetch external AM configuration", "org_id", orgID, "reason", reason, "error", fetchErr)
 		s.metrics.ExternalAMConfigSyncFailures.WithLabelValues(orgIDStr, reason).Inc()
 		s.metrics.ExternalAMConfigSyncDuration.WithLabelValues(orgIDStr).Observe(time.Since(start).Seconds())
+		s.recordSyncResult(ctx, orgID, uid, origin, fetchErr)
 		return nil, 0
 	}
 
-	// Count every fetch that reaches upstream successfully. The hash gauge is
-	// set on MarkSaved (after the caller has actually persisted), so it
-	// always reflects the last persisted config, not the last fetched one.
+	// Count every successful upstream fetch. The hash gauge moves on MarkSaved
+	// so it tracks the last persisted config, not the last fetched one.
 	s.metrics.ExternalAMConfigSyncTotal.WithLabelValues(orgIDStr).Inc()
 	s.metrics.ExternalAMConfigSyncDuration.WithLabelValues(orgIDStr).Observe(time.Since(start).Seconds())
 
-	// Cross-tick dedup. If the response body hashes the same as the last
-	// successful save, return (nil, _) so the caller doesn't re-save.
+	// Cross-tick dedup against the last successful save.
 	s.lastSyncHashMu.RLock()
 	prevHash, hasPrev := s.lastSyncHash[orgID]
 	s.lastSyncHashMu.RUnlock()
@@ -144,11 +304,15 @@ func (s *ExternalAMSyncer) FetchExtraConfig(ctx context.Context, orgID int64) (*
 		return nil, 0
 	}
 
-	// Validate post-dedup, so the cost is paid only when the upstream config actually
-	// changed.
+	// Validate post-dedup, so the cost is paid only when the upstream config
+	// actually changed. A config that fetches and parses fine can still be
+	// invalid for Grafana (e.g. references a filesystem path), so reject it
+	// before saving and surface it as a distinct failure reason.
 	if err := ec.Validate(); err != nil {
+		validateErr := &SyncError{Reason: ReasonValidate, Cause: err}
 		s.logger.Warn("Skipping external AM config save: fetched configuration is invalid", "org_id", orgID, "error", err)
-		s.metrics.ExternalAMConfigSyncFailures.WithLabelValues(orgIDStr, syncReasonValidate).Inc()
+		s.metrics.ExternalAMConfigSyncFailures.WithLabelValues(orgIDStr, ReasonValidate.Label()).Inc()
+		s.recordSyncResult(ctx, orgID, uid, origin, validateErr)
 		return nil, 0
 	}
 	return &ec, newHash
@@ -160,11 +324,157 @@ func (s *ExternalAMSyncer) FetchExtraConfig(ctx context.Context, orgID int64) (*
 // and every tick will re-save the same config. Updates the hash gauge here (not
 // inside FetchExtraConfig) so the metric value always reflects the last persisted
 // config rather than the last fetched one.
-func (s *ExternalAMSyncer) MarkSaved(orgID int64, hash uint64) {
+//
+// Also writes a success state to AdminConfig.status. Status writes are
+// best-effort and do not affect save-side bookkeeping.
+func (s *ExternalAMSyncer) MarkSaved(ctx context.Context, orgID int64, hash uint64) {
 	s.lastSyncHashMu.Lock()
 	s.lastSyncHash[orgID] = hash
 	s.lastSyncHashMu.Unlock()
 	s.metrics.ExternalAMConfigSyncHash.WithLabelValues(fmt.Sprintf("%d", orgID)).Set(float64(hash & mask53))
+	s.writeSyncStatusFor(ctx, orgID, nil)
+}
+
+// MarkFailed records a save-side failure to AdminConfig.status. Caller
+// (MAM) passes an already-classified *SyncError (via ClassifySaveError) so
+// the reason matches the metric label. Bare errors fall through to
+// ReasonUnclassified.
+func (s *ExternalAMSyncer) MarkFailed(ctx context.Context, orgID int64, syncErr error) {
+	s.writeSyncStatusFor(ctx, orgID, syncErr)
+}
+
+// writeSyncStatusFor re-resolves (uid, origin) rather than threading it
+// through the save path — cheap, avoids state coupling. syncErr == nil
+// signals success.
+func (s *ExternalAMSyncer) writeSyncStatusFor(ctx context.Context, orgID int64, syncErr error) {
+	if s.resolveCfgClient() == nil {
+		return
+	}
+	uid, origin, err := s.resolveExternalAMUIDForOrg(ctx, orgID)
+	if err != nil {
+		s.logger.Warn("Failed to re-resolve UID for status write", "org_id", orgID, "error", err)
+		return
+	}
+	s.recordSyncResult(ctx, orgID, uid, origin, syncErr)
+}
+
+// recordSyncResult writes the latest sync outcome onto the org's
+// AdminConfig.status, upserting an empty-spec resource if none exists
+// (lets operator-ini-driven sync surface status before any admin write).
+// Concurrency: optimistic via RetryOnConflict; each retry re-reads and
+// touches only fields we own, so concurrent spec/status edits coexist.
+// Best-effort — failures are logged. Steady-state-healthy sync produces no
+// physical writes thanks to unified storage's byte-equality dedup.
+func (s *ExternalAMSyncer) recordSyncResult(ctx context.Context, orgID int64, uid string, origin externalSyncOrigin, syncErr error) {
+	c := s.resolveCfgClient()
+	if c == nil {
+		return
+	}
+	nsCtx, ns := s.orgServiceContext(ctx, orgID)
+	if ns == "" {
+		return
+	}
+	id := resource.Identifier{Namespace: ns, Name: configSingletonName}
+	now := time.Now()
+
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		existing, getErr := c.Get(nsCtx, id)
+		if k8serrors.IsNotFound(getErr) {
+			// Seed .Status on Create. Unified storage persists the whole object
+			// on Create today; a future migration to a real /status subresource
+			// would silently drop this — at that point swap to UpdateStatus.
+			newStatus := computeSyncStatus(nil, uid, origin, syncErr, now)
+			r := &alertingnotifv0alpha1.AdminConfig{
+				ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: configSingletonName},
+				Status:     newStatus,
+			}
+			if _, createErr := c.Create(nsCtx, r, resource.CreateOptions{}); createErr != nil {
+				// AlreadyExists → another writer raced us. Surface as a conflict
+				// so RetryOnConflict re-enters and sees the existing object.
+				if k8serrors.IsAlreadyExists(createErr) {
+					return k8serrors.NewConflict(alertingnotifv0alpha1.AdminConfigKind().GroupVersionResource().GroupResource(), id.Name, createErr)
+				}
+				return createErr
+			}
+			return nil
+		}
+		if getErr != nil {
+			return getErr
+		}
+		newStatus := computeSyncStatus(&existing.Status, uid, origin, syncErr, now)
+		_, updateErr := c.UpdateStatus(nsCtx, id, newStatus, resource.UpdateOptions{ResourceVersion: existing.ResourceVersion})
+		return updateErr
+	})
+	if err != nil {
+		s.logger.Warn("Failed to write AdminConfig status", "org_id", orgID, "error", err)
+	}
+}
+
+// computeSyncStatus folds the current sync outcome into prev and returns
+// the new status. Implements the standard k8s condition FSM (lastTransitionTime
+// advances only on status flip); hand-rolled because the codegen'd
+// AdminConfigCondition isn't metav1.Condition. Preserves other condition
+// types so future controllers don't get clobbered. Heartbeat data
+// (lastSuccessAt) lives on metrics, not the resource, to keep the per-
+// resource history budget meaningful.
+func computeSyncStatus(prev *alertingnotifv0alpha1.AdminConfigStatus, uid string, origin externalSyncOrigin, syncErr error, now time.Time) alertingnotifv0alpha1.AdminConfigStatus {
+	uidCopy := uid
+	originCopy := origin
+	st := alertingnotifv0alpha1.AdminConfigStatus{
+		ExternalAlertmanagerSync: &alertingnotifv0alpha1.AdminConfigV0alpha1StatusExternalAlertmanagerSync{
+			DatasourceUid: &uidCopy,
+			Origin:        &originCopy,
+		},
+	}
+
+	var newStatus alertingnotifv0alpha1.AdminConfigConditionStatus
+	var newReason, newMessage string
+	if syncErr == nil {
+		newStatus = alertingnotifv0alpha1.AdminConfigConditionStatusTrue
+		newReason = conditionReasonSyncSucceeded
+	} else {
+		newStatus = alertingnotifv0alpha1.AdminConfigConditionStatusFalse
+		newReason = reasonOf(syncErr).ConditionReason()
+		newMessage = syncErr.Error()
+	}
+
+	// lastTransitionTime advances only when status flips.
+	transitionTime := now.UTC().Format(time.RFC3339)
+	for _, c := range prevConditions(prev) {
+		if c.Type == conditionTypeExternalAlertmanagerSynced {
+			if c.Status == newStatus {
+				transitionTime = c.LastTransitionTime
+			}
+			break
+		}
+	}
+
+	synced := alertingnotifv0alpha1.AdminConfigCondition{
+		Type:               conditionTypeExternalAlertmanagerSynced,
+		Status:             newStatus,
+		LastTransitionTime: transitionTime,
+		Reason:             newReason,
+	}
+	if newMessage != "" {
+		synced.Message = &newMessage
+	}
+
+	// Preserve other condition types, then upsert Synced.
+	for _, c := range prevConditions(prev) {
+		if c.Type != conditionTypeExternalAlertmanagerSynced {
+			st.Conditions = append(st.Conditions, c)
+		}
+	}
+	st.Conditions = append(st.Conditions, synced)
+
+	return st
+}
+
+func prevConditions(prev *alertingnotifv0alpha1.AdminConfigStatus) []alertingnotifv0alpha1.AdminConfigCondition {
+	if prev == nil {
+		return nil
+	}
+	return prev.Conditions
 }
 
 // fetchExtraConfig looks up the org's external AM datasource and fetches the current
@@ -176,9 +486,9 @@ func (s *ExternalAMSyncer) MarkSaved(orgID int64, hash uint64) {
 // timeout management when adding new failure paths.
 //
 // Returns the FNV-1a hash of the raw response body so the caller can dedup across
-// ticks. The returned reason matches the label on ExternalAMConfigSyncFailures so
-// the caller can emit the metric without re-classifying.
-func (s *ExternalAMSyncer) fetchExtraConfig(ctx context.Context, orgID int64, uid string) (v1.ExtraConfiguration, uint64, string, error) {
+// ticks. Failures are returned as *SyncError so callers can extract the reason
+// category via reasonOf without re-classifying.
+func (s *ExternalAMSyncer) fetchExtraConfig(ctx context.Context, orgID int64, uid string) (v1.ExtraConfiguration, uint64, error) {
 	fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -187,65 +497,99 @@ func (s *ExternalAMSyncer) fetchExtraConfig(ctx context.Context, orgID int64, ui
 		OrgID: orgID,
 	})
 	if err != nil {
-		return v1.ExtraConfiguration{}, 0, syncReasonDatasourceLookup, fmt.Errorf("look up datasource: %w", err)
+		return v1.ExtraConfiguration{}, 0, &SyncError{Reason: ReasonDatasourceLookup, Cause: fmt.Errorf("look up datasource: %w", err)}
 	}
 
 	mimirCfg, hash, err := s.fetchMimirConfig(fetchCtx, ds)
+	if errors.Is(err, errNoUpstreamConfig) {
+		return v1.ExtraConfiguration{}, 0, &SyncError{Reason: ReasonNoUpstreamConfig, Cause: err}
+	}
 	if err != nil {
-		return v1.ExtraConfiguration{}, 0, syncReasonMimirFetch, fmt.Errorf("fetch upstream config: %w", err)
+		return v1.ExtraConfiguration{}, 0, &SyncError{Reason: ReasonMimirFetch, Cause: fmt.Errorf("fetch upstream config: %w", err)}
 	}
 
 	return v1.ExtraConfiguration{
 		Identifier:         uid,
 		AlertmanagerConfig: mimirCfg.AlertmanagerConfig,
 		TemplateFiles:      mimirCfg.TemplateFiles,
-	}, hash, "", nil
+	}, hash, nil
+}
+
+// externalSyncDatasourceUIDFromConfig returns the configured UID or ""
+// when any level in the nested optional chain is unset.
+func externalSyncDatasourceUIDFromConfig(c *alertingnotifv0alpha1.AdminConfig) string {
+	if c == nil ||
+		c.Spec.ExternalAlertmanagerSync == nil ||
+		c.Spec.ExternalAlertmanagerSync.DatasourceUid == nil {
+		return ""
+	}
+	return *c.Spec.ExternalAlertmanagerSync.DatasourceUid
 }
 
 // resolveExternalAMUIDForOrg returns the datasource UID to use for external AM
-// sync for the given org. The operator-level ExternalAlertmanagerUID setting takes
-// precedence over the per-org DB value. Returns "" when neither is set (sync
-// should be skipped). Returns an error only on storage failure looking up the
-// per-org config.
-func (s *ExternalAMSyncer) resolveExternalAMUIDForOrg(orgID int64) (string, error) {
+// sync for the given org and where it came from. The operator-level
+// ExternalAlertmanagerUID setting takes precedence over the per-org value.
+// Per-org reads from the AdminConfig k8s resource when the client is wired,
+// otherwise falls back to the legacy admin_config table. Returns "" when
+// neither is set (sync should be skipped). Returns an error only on storage
+// failure looking up the per-org config.
+func (s *ExternalAMSyncer) resolveExternalAMUIDForOrg(ctx context.Context, orgID int64) (string, externalSyncOrigin, error) {
 	if uid := s.settings.UnifiedAlerting.ExternalAlertmanagerUID; uid != "" {
-		return uid, nil
+		return uid, originIni, nil
 	}
+
+	if c := s.resolveCfgClient(); c != nil {
+		nsCtx, ns := s.orgServiceContext(ctx, orgID)
+		ac, err := c.Get(nsCtx, resource.Identifier{Namespace: ns, Name: configSingletonName})
+		if err != nil {
+			if k8serrors.IsNotFound(err) {
+				return "", originAPI, nil
+			}
+			return "", "", err
+		}
+		return externalSyncDatasourceUIDFromConfig(ac), originAPI, nil
+	}
+
 	cfg, err := s.adminConfigStore.GetAdminConfiguration(orgID)
 	if err != nil {
 		if errors.Is(err, store.ErrNoAdminConfiguration) {
-			return "", nil
+			return "", originAPI, nil
 		}
-		return "", err
+		return "", "", err
 	}
 	if cfg.ExternalAlertmanagerUID == nil {
-		return "", nil
+		return "", originAPI, nil
 	}
-	return *cfg.ExternalAlertmanagerUID, nil
+	return *cfg.ExternalAlertmanagerUID, originAPI, nil
 }
 
-// IsConfiguredForOrg reports whether external Alertmanager sync is configured for
-// the given org. True when the operator-level ini setting is non-empty (applies to
-// all orgs) OR the org's admin configuration has a non-empty ExternalAlertmanagerUID.
-func (s *ExternalAMSyncer) IsConfiguredForOrg(orgID int64) (bool, error) {
+// IsConfiguredForOrg reports whether external Alertmanager sync is configured
+// for the given org. True when the operator-level ini setting is non-empty
+// (applies to all orgs) OR a non-empty datasource UID is set on the AdminConfig
+// resource at .spec.alertmanager.externalSync.datasourceUid (or legacy
+// admin_config table when the API flag is off).
+func (s *ExternalAMSyncer) IsConfiguredForOrg(ctx context.Context, orgID int64) (bool, error) {
 	if s.settings.UnifiedAlerting.ExternalAlertmanagerUID != "" {
 		return true, nil
 	}
+
+	if c := s.resolveCfgClient(); c != nil {
+		nsCtx, ns := s.orgServiceContext(ctx, orgID)
+		ac, err := c.Get(nsCtx, resource.Identifier{Namespace: ns, Name: configSingletonName})
+		if err != nil {
+			if k8serrors.IsNotFound(err) {
+				return false, nil
+			}
+			return false, err
+		}
+		return externalSyncDatasourceUIDFromConfig(ac) != "", nil
+	}
+
 	cfg, err := s.adminConfigStore.GetAdminConfiguration(orgID)
 	if err != nil && !errors.Is(err, store.ErrNoAdminConfiguration) {
 		return false, err
 	}
 	return cfg != nil && cfg.ExternalAlertmanagerUID != nil && *cfg.ExternalAlertmanagerUID != "", nil
-}
-
-// classifySyncError maps a SaveAndApplyExtraConfiguration error to a stable reason
-// label. ErrAlertmanagerMultipleExtraConfigsUnsupported is split out as
-// "identifier_mismatch" so operators can distinguish it from generic save errors.
-func classifySyncError(err error) string {
-	if errors.Is(err, ErrAlertmanagerMultipleExtraConfigsUnsupported.Base) {
-		return syncReasonIdentifierMismatch
-	}
-	return syncReasonSave
 }
 
 // fetchMimirConfig fetches the alertmanager configuration from a Mimir/Cortex
@@ -286,6 +630,14 @@ func (s *ExternalAMSyncer) fetchMimirConfig(ctx context.Context, ds *datasources
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	// Mimir returns 404 when no alertmanager_config has ever been stored for
+	// the tenant — semantically "nothing to import". Funnel into the same
+	// errNoUpstreamConfig sentinel that the 200/empty-body branch below uses,
+	// so both shapes get the same NoUpstreamConfig classification upstream.
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, 0, errNoUpstreamConfig
+	}
+
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return nil, 0, fmt.Errorf("unexpected HTTP status %d: %s", resp.StatusCode, string(body))
@@ -299,6 +651,10 @@ func (s *ExternalAMSyncer) fetchMimirConfig(ctx context.Context, ds *datasources
 	var cfg mimirConfigResponse
 	if err := yaml.Unmarshal(body, &cfg); err != nil {
 		return nil, 0, fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	if cfg.AlertmanagerConfig == "" {
+		return nil, 0, errNoUpstreamConfig
 	}
 
 	h := fnv.New64a()
